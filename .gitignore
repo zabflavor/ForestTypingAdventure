@@ -1,0 +1,14 @@
+.vs/
+*.user
+*.suo
+[Dd]ebug/
+[Rr]elease/
+x64/
+x86/
+*.exe
+*.obj
+*.o
+*.pdb
+*.ilk
+*.idb
+*.aps
