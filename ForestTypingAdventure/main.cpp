@@ -5,11 +5,28 @@
 #include <random>
 #include <chrono>
 #include <algorithm>
+#include <limits>
+#include <string>
 #include "Enemy.h"
 #pragma comment(lib, "Msimg32.lib")
 // 游戏窗口大小
 const int WIDTH = 1280;
 const int HEIGHT = 720;
+
+const WordPair WORD_BANK[] = {
+    {L"苹果", L"apple"},
+    {L"香蕉", L"banana"},
+    {L"兔子", L"rabbit"},
+    {L"森林", L"forest"},
+    {L"河流", L"river"},
+    {L"石头", L"stone"},
+    {L"树叶", L"leaf"},
+    {L"小鸟", L"bird"},
+    {L"蘑菇", L"mushroom"},
+    {L"花朵", L"flower"},
+    {L"老虎", L"tiger"},
+    {L"松鼠", L"squirrel"}
+};
 // 1. 绘制透明 PNG
 void drawTransparentPNG(
     int x, int y,
@@ -88,6 +105,9 @@ int main() {
     // 随机生成怪物类型
     std::uniform_int_distribution<int>
         typeDist(0, 3);
+    std::uniform_int_distribution<std::size_t> wordDist(
+        0, sizeof(WORD_BANK) / sizeof(WORD_BANK[0]) - 1
+    );
 
     // ----------------------------
     // 游戏状态
@@ -161,21 +181,71 @@ int main() {
             enemies.emplace_back(
                 randomType,
                 static_cast<float>(randomX),
-                -50.0f
+                -50.0f,
+                WORD_BANK[wordDist(rng)]
             );
 
             lastSpawn = now;
         }
 
-        // ------------------------
-        // 更新并绘制所有怪物
-        // ------------------------
-        for (Enemy& enemy : enemies) {
+        // 更新怪物并移除触底的怪物
+        if (!gameover) {
 
-            // 向下移动
-            if (!gameover) {
+            // 底部防线：怪物中心到达 y=680 时触发
+            const float bottomLine = 680.0f;
+
+            for (Enemy& enemy : enemies) {
+                if (!enemy.alive) {
+                    continue;
+                }
+
                 enemy.update();
+                if (enemy.y >= bottomLine) {
+
+                    enemy.alive = false;
+
+                    if (lives > 0) {
+                        lives--;
+                    }
+
+                    if (lives == 0) {
+                        gameover = true;
+                    }
+                }
             }
+
+            // 统一删除已触底的怪物
+            enemies.erase(
+                std::remove_if(
+                    enemies.begin(),
+                    enemies.end(),
+                    [](const Enemy& enemy) {
+                        return !enemy.alive;
+                    }
+                ),
+                enemies.end()
+            );
+        }
+
+        // 每帧从剩余怪物中选择离光头强脚下最近的一只。
+        const Enemy* target = nullptr;
+        float closestDistanceSquared = std::numeric_limits<float>::infinity();
+        if (!gameover) {
+            const float playerCenterX = playerX + playerW / 2.0f;
+            const float playerFeetY = static_cast<float>(playerY + playerH);
+            for (const Enemy& enemy : enemies) {
+                const float dx = enemy.x - playerCenterX;
+                const float dy = enemy.y - playerFeetY;
+                const float distanceSquared = dx * dx + dy * dy;
+                if (distanceSquared < closestDistanceSquared) {
+                    target = &enemy;
+                    closestDistanceSquared = distanceSquared;
+                }
+            }
+        }
+
+        const COLORREF targetColor = RGB(255, 220, 90);
+        for (const Enemy& enemy : enemies) {
 
             // 当前怪物的图片
             IMAGE* enemyImage = nullptr;
@@ -223,57 +293,22 @@ int main() {
                     enemyH
                 );
 
-                // 绘制怪物头顶中文
-                setbkmode(TRANSPARENT);
-                settextcolor(WHITE);
-
-                settextstyle(
-                    24,
-                    0,
-                    _T("Microsoft YaHei")
-                );
-
-                outtextxy(
-                    static_cast<int>(enemy.x) - 25,
-                    static_cast<int>(enemy.y)
-                    - enemyH / 2 - 35,
-                    _T("苹果")
-                );
-            }
-        }
-        //分数控制与角色删除
-        if (!gameover) {
-
-            // 底部防线：怪物中心到达 y=680 时触发
-            const float bottomLine = 680.0f;
-
-            for (Enemy& enemy : enemies) {
-                if (enemy.y >= bottomLine) {
-
-                    enemy.alive = false;
-
-                    if (lives > 0) {
-                        lives--;
-                    }
-
-                    if (lives == 0) {
-                        gameover = true;
-                        break;
-                    }
+                const int enemyX = static_cast<int>(enemy.x);
+                const int spriteTop = static_cast<int>(enemy.y) - enemyH / 2;
+                const bool selected = &enemy == target;
+                if (selected) {
+                    const int spriteLeft = enemyX - enemyW / 2;
+                    setlinecolor(targetColor);
+                    rectangle(spriteLeft - 3, spriteTop - 3,
+                              spriteLeft + enemyW + 3, spriteTop + enemyH + 3);
                 }
-            }
 
-            // 统一删除已触底的怪物
-            enemies.erase(
-                std::remove_if(
-                    enemies.begin(),
-                    enemies.end(),
-                    [](const Enemy& enemy) {
-                        return !enemy.alive;
-                    }
-                ),
-                enemies.end()
-            );
+                setbkmode(TRANSPARENT);
+                settextstyle(24, 0, _T("Microsoft YaHei"));
+                settextcolor(selected ? targetColor : WHITE);
+                outtextxy(enemyX - textwidth(enemy.word.chinese) / 2,
+                          spriteTop - 35, enemy.word.chinese);
+            }
         }
 
         // ------------------------
@@ -286,6 +321,33 @@ int main() {
             playerW,
             playerH
         );
+
+        if (!gameover) {
+            setfillcolor(RGB(24, 40, 30));
+            solidrectangle(24, HEIGHT - 96, 330, HEIGHT - 20);
+            setbkmode(TRANSPARENT);
+            settextstyle(20, 0, _T("Microsoft YaHei"));
+            settextcolor(WHITE);
+            if (target == nullptr) {
+                outtextxy(40, HEIGHT - 84, _T("等待目标"));
+            }
+            else {
+                outtextxy(40, HEIGHT - 84, _T("输入进度"));
+                std::wstring progress;
+                for (std::size_t i = 0; target->word.english[i] != L'\0'; ++i) {
+                    if (i != 0) {
+                        progress += L' ';
+                    }
+                    progress += i < target->typedLetters
+                        ? target->word.english[i]
+                        : L'_';
+                }
+
+                settextstyle(24, 0, _T("Consolas"));
+                settextcolor(targetColor);
+                outtextxy(40, HEIGHT - 55, progress.c_str());
+            }
+        }
 
         // ------------------------
         // 绘制顶部游戏标题
