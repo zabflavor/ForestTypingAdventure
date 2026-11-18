@@ -5,7 +5,6 @@
 #include <random>
 #include <chrono>
 #include <algorithm>
-#include <limits>
 #include <string>
 #include "Enemy.h"
 #pragma comment(lib, "Msimg32.lib")
@@ -188,11 +187,12 @@ int main() {
             lastSpawn = now;
         }
 
+        const float bottomLine = 680.0f;
+
         // 更新怪物并移除触底的怪物
         if (!gameover) {
 
             // 底部防线：怪物中心到达 y=680 时触发
-            const float bottomLine = 680.0f;
 
             for (Enemy& enemy : enemies) {
                 if (!enemy.alive) {
@@ -227,19 +227,12 @@ int main() {
             );
         }
 
-        // 每帧从剩余怪物中选择离光头强脚下最近的一只。
+        // 触底的怪物已经移除，y 最大的怪物离底线最近。
         const Enemy* target = nullptr;
-        float closestDistanceSquared = std::numeric_limits<float>::infinity();
         if (!gameover) {
-            const float playerCenterX = playerX + playerW / 2.0f;
-            const float playerFeetY = static_cast<float>(playerY + playerH);
             for (const Enemy& enemy : enemies) {
-                const float dx = enemy.x - playerCenterX;
-                const float dy = enemy.y - playerFeetY;
-                const float distanceSquared = dx * dx + dy * dy;
-                if (distanceSquared < closestDistanceSquared) {
+                if (target == nullptr || enemy.y > target->y) {
                     target = &enemy;
-                    closestDistanceSquared = distanceSquared;
                 }
             }
         }
