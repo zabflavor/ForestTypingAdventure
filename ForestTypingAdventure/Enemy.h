@@ -1,6 +1,13 @@
 
 #pragma once
 
+#include <cstddef>
+
+struct WordPair {
+    const wchar_t* chinese;
+    const wchar_t* english;
+};
+
 enum class EnemyType {
     BengBeng,
     JiJi,
@@ -18,18 +25,22 @@ public:
 
     int hp;
     bool alive;
+    WordPair word;
+    std::size_t typedLetters = 0;
 
     Enemy(
         EnemyType t,
         float startX,
-        float startY
+        float startY,
+        WordPair assignedWord
     )
         : type(t),
         x(startX),
         y(startY),
         speed(1.5f),
         hp(3),
-        alive(true) {
+        alive(true),
+        word(assignedWord) {
 
         switch (type) {
 
