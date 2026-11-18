@@ -1,4 +1,4 @@
-#include <graphics.h>
+ï»¿#include <graphics.h>
 #include <conio.h>
 #include <windows.h>
 #include <vector>
@@ -9,25 +9,25 @@
 #include <string>
 #include "Enemy.h"
 #pragma comment(lib, "Msimg32.lib")
-// ÓÎÏ·´°¿Ú´óĞ¡
+// æ¸¸æˆçª—å£å¤§å°
 const int WIDTH = 1280;
 const int HEIGHT = 720;
 
 const WordPair WORD_BANK[] = {
-    {L"Æ»¹û", L"apple"},
-    {L"Ïã½¶", L"banana"},
-    {L"ÍÃ×Ó", L"rabbit"},
-    {L"É­ÁÖ", L"forest"},
-    {L"ºÓÁ÷", L"river"},
-    {L"Ê¯Í·", L"stone"},
-    {L"Ê÷Ò¶", L"leaf"},
-    {L"Ğ¡Äñ", L"bird"},
-    {L"Ä¢¹½", L"mushroom"},
-    {L"»¨¶ä", L"flower"},
-    {L"ÀÏ»¢", L"tiger"},
-    {L"ËÉÊó", L"squirrel"}
+    {L"è‹¹æœ", L"apple"},
+    {L"é¦™è•‰", L"banana"},
+    {L"å…”å­", L"rabbit"},
+    {L"æ£®æ—", L"forest"},
+    {L"æ²³æµ", L"river"},
+    {L"çŸ³å¤´", L"stone"},
+    {L"æ ‘å¶", L"leaf"},
+    {L"å°é¸Ÿ", L"bird"},
+    {L"è˜‘è‡", L"mushroom"},
+    {L"èŠ±æœµ", L"flower"},
+    {L"è€è™", L"tiger"},
+    {L"æ¾é¼ ", L"squirrel"}
 };
-// 1. »æÖÆÍ¸Ã÷ PNG
+// 1. ç»˜åˆ¶é€æ˜ PNG
 void drawTransparentPNG(
     int x, int y,
     IMAGE* img,
@@ -51,7 +51,7 @@ void drawTransparentPNG(
         blend
     );
 }
-// 2. »æÖÆ°®ĞÄ
+// 2. ç»˜åˆ¶çˆ±å¿ƒ
 void drawHeart(int x, int y, bool active) {
     COLORREF color;
     if (active) {
@@ -78,15 +78,15 @@ void drawHeart(int x, int y, bool active) {
     solidpolygon(heart, 11);
 }
 int main() {
-    // ´´½¨ÓÎÏ·´°¿Ú
+    // åˆ›å»ºæ¸¸æˆçª—å£
     initgraph(WIDTH, HEIGHT);
-    // ¼ÓÔØÉ­ÁÖ±³¾°
+    // åŠ è½½æ£®æ—èƒŒæ™¯
     IMAGE forest;
     loadimage(&forest,_T("assets/backgrounds/forest.png"),WIDTH,HEIGHT);
-    // ¼ÓÔØ¹âÍ·Ç¿
+    // åŠ è½½å…‰å¤´å¼º
     IMAGE player;
     loadimage(&player,_T("assets/images/guangtouqiang.png"));
-    // ¼ÓÔØËÄÖÖĞ¡¹Ö
+    // åŠ è½½å››ç§å°æ€ª
     IMAGE bengbeng;
     IMAGE jiji;
     IMAGE maomao;
@@ -95,14 +95,14 @@ int main() {
     loadimage(&jiji,_T("assets/images/jiji.png"));
     loadimage(&maomao,_T("assets/images/maomao.png"));
     loadimage(&luobotou,_T("assets/images/luobotou.png"));
-    // ´´½¨¹ÖÎïÈİÆ÷
+    // åˆ›å»ºæ€ªç‰©å®¹å™¨
     std::vector<Enemy> enemies;
-    // Ëæ»úÊıÉú³ÉÆ÷
+    // éšæœºæ•°ç”Ÿæˆå™¨
     std::mt19937 rng(std::random_device{}());
-    // Ëæ»úÉú³É¹ÖÎïºá×ø±ê
+    // éšæœºç”Ÿæˆæ€ªç‰©æ¨ªåæ ‡
     std::uniform_int_distribution<int>
         xDist(60, 1220);
-    // Ëæ»úÉú³É¹ÖÎïÀàĞÍ
+    // éšæœºç”Ÿæˆæ€ªç‰©ç±»å‹
     std::uniform_int_distribution<int>
         typeDist(0, 3);
     std::uniform_int_distribution<std::size_t> wordDist(
@@ -110,7 +110,7 @@ int main() {
     );
 
     // ----------------------------
-    // ÓÎÏ·×´Ì¬
+    // æ¸¸æˆçŠ¶æ€
     // ----------------------------
     bool running = true;
     bool gameover = false;
@@ -119,7 +119,7 @@ int main() {
     int score = 0;
 
     // ----------------------------
-    // ¹âÍ·Ç¿´óĞ¡ºÍÎ»ÖÃ
+    // å…‰å¤´å¼ºå¤§å°å’Œä½ç½®
     // ----------------------------
     int playerH = 140;
 
@@ -134,26 +134,26 @@ int main() {
         HEIGHT - playerH;
 
     // ----------------------------
-    // ¹ÖÎïÉú³É¼ÆÊ±
+    // æ€ªç‰©ç”Ÿæˆè®¡æ—¶
     // ----------------------------
     auto lastSpawn =
         std::chrono::steady_clock::now();
 
-    // ¿ªÆôÅúÁ¿»æÍ¼
+    // å¼€å¯æ‰¹é‡ç»˜å›¾
     BeginBatchDraw();
 
     // ============================
-    // 4. ÓÎÏ·Ö÷Ñ­»·
+    // 4. æ¸¸æˆä¸»å¾ªç¯
     // ============================
     while (running) {
 
         // ------------------------
-        // »æÖÆÉ­ÁÖ±³¾°
+        // ç»˜åˆ¶æ£®æ—èƒŒæ™¯
         // ------------------------
         putimage(0, 0, &forest);
 
         // ------------------------
-        // »ñÈ¡µ±Ç°Ê±¼ä
+        // è·å–å½“å‰æ—¶é—´
         // ------------------------
         auto now =
             std::chrono::steady_clock::now();
@@ -164,20 +164,20 @@ int main() {
             >(now - lastSpawn).count();
 
         // ------------------------
-        // Ã¿¸ô 2 ÃëÉú³ÉĞ¡¹Ö
+        // æ¯éš” 2 ç§’ç”Ÿæˆå°æ€ª
         // ------------------------
         if (!gameover && elapsed >= 2000) {
 
-            // Ëæ»úÉú³Éºá×ø±ê
+            // éšæœºç”Ÿæˆæ¨ªåæ ‡
             int randomX = xDist(rng);
 
-            // Ëæ»úÉú³ÉÀàĞÍ
+            // éšæœºç”Ÿæˆç±»å‹
             EnemyType randomType =
                 static_cast<EnemyType>(
                     typeDist(rng)
                     );
 
-            // Ìí¼ÓÒ»Ö»ĞÂ¹ÖÎï
+            // æ·»åŠ ä¸€åªæ–°æ€ªç‰©
             enemies.emplace_back(
                 randomType,
                 static_cast<float>(randomX),
@@ -188,10 +188,10 @@ int main() {
             lastSpawn = now;
         }
 
-        // ¸üĞÂ¹ÖÎï²¢ÒÆ³ı´¥µ×µÄ¹ÖÎï
+        // æ›´æ–°æ€ªç‰©å¹¶ç§»é™¤è§¦åº•çš„æ€ªç‰©
         if (!gameover) {
 
-            // µ×²¿·ÀÏß£º¹ÖÎïÖĞĞÄµ½´ï y=680 Ê±´¥·¢
+            // åº•éƒ¨é˜²çº¿ï¼šæ€ªç‰©ä¸­å¿ƒåˆ°è¾¾ y=680 æ—¶è§¦å‘
             const float bottomLine = 680.0f;
 
             for (Enemy& enemy : enemies) {
@@ -214,7 +214,7 @@ int main() {
                 }
             }
 
-            // Í³Ò»É¾³ıÒÑ´¥µ×µÄ¹ÖÎï
+            // ç»Ÿä¸€åˆ é™¤å·²è§¦åº•çš„æ€ªç‰©
             enemies.erase(
                 std::remove_if(
                     enemies.begin(),
@@ -227,7 +227,7 @@ int main() {
             );
         }
 
-        // Ã¿Ö¡´ÓÊ£Óà¹ÖÎïÖĞÑ¡ÔñÀë¹âÍ·Ç¿½ÅÏÂ×î½üµÄÒ»Ö»¡£
+        // æ¯å¸§ä»å‰©ä½™æ€ªç‰©ä¸­é€‰æ‹©ç¦»å…‰å¤´å¼ºè„šä¸‹æœ€è¿‘çš„ä¸€åªã€‚
         const Enemy* target = nullptr;
         float closestDistanceSquared = std::numeric_limits<float>::infinity();
         if (!gameover) {
@@ -247,10 +247,10 @@ int main() {
         const COLORREF targetColor = RGB(255, 220, 90);
         for (const Enemy& enemy : enemies) {
 
-            // µ±Ç°¹ÖÎïµÄÍ¼Æ¬
+            // å½“å‰æ€ªç‰©çš„å›¾ç‰‡
             IMAGE* enemyImage = nullptr;
 
-            // ¸ù¾İÀàĞÍÑ¡ÔñÍ¼Æ¬
+            // æ ¹æ®ç±»å‹é€‰æ‹©å›¾ç‰‡
             switch (enemy.type) {
 
             case EnemyType::BengBeng:
@@ -270,11 +270,11 @@ int main() {
                 break;
             }
 
-            // Í¼Æ¬ÓĞĞ§²Å»æÖÆ
+            // å›¾ç‰‡æœ‰æ•ˆæ‰ç»˜åˆ¶
             if (enemyImage != nullptr &&
                 enemyImage->getheight() > 0) {
 
-                // ±£³ÖÔ­Í¼±ÈÀı
+                // ä¿æŒåŸå›¾æ¯”ä¾‹
                 int enemyH = 80;
 
                 int enemyW =
@@ -282,7 +282,7 @@ int main() {
                     * enemyH
                     / enemyImage->getheight();
 
-                // »æÖÆ¹ÖÎï
+                // ç»˜åˆ¶æ€ªç‰©
                 drawTransparentPNG(
                     static_cast<int>(enemy.x)
                     - enemyW / 2,
@@ -312,7 +312,7 @@ int main() {
         }
 
         // ------------------------
-        // »æÖÆ¹âÍ·Ç¿
+        // ç»˜åˆ¶å…‰å¤´å¼º
         // ------------------------
         drawTransparentPNG(
             playerX,
@@ -329,10 +329,10 @@ int main() {
             settextstyle(20, 0, _T("Microsoft YaHei"));
             settextcolor(WHITE);
             if (target == nullptr) {
-                outtextxy(40, HEIGHT - 84, _T("µÈ´ıÄ¿±ê"));
+                outtextxy(40, HEIGHT - 84, _T("ç­‰å¾…ç›®æ ‡"));
             }
             else {
-                outtextxy(40, HEIGHT - 84, _T("ÊäÈë½ø¶È"));
+                outtextxy(40, HEIGHT - 84, _T("è¾“å…¥è¿›åº¦"));
                 std::wstring progress;
                 for (std::size_t i = 0; target->word.english[i] != L'\0'; ++i) {
                     if (i != 0) {
@@ -350,7 +350,7 @@ int main() {
         }
 
         // ------------------------
-        // »æÖÆ¶¥²¿ÓÎÏ·±êÌâ
+        // ç»˜åˆ¶é¡¶éƒ¨æ¸¸æˆæ ‡é¢˜
         // ------------------------
         setbkmode(TRANSPARENT);
         settextcolor(WHITE);
@@ -364,11 +364,11 @@ int main() {
         outtextxy(
             400,
             30,
-            _T("ĞÜ³öÃ»£ºÉ­ÁÖ´ò×Ö´óÃ°ÏÕ")
+            _T("ç†Šå‡ºæ²¡ï¼šæ£®æ—æ‰“å­—å¤§å†’é™©")
         );
 
         // ------------------------
-        // »æÖÆÈı¿Å°®ĞÄ
+        // ç»˜åˆ¶ä¸‰é¢—çˆ±å¿ƒ
         // ------------------------
         settextstyle(
             20,
@@ -380,7 +380,7 @@ int main() {
         outtextxy(
             30,
             35,
-            _T("ÉúÃü£º")
+            _T("ç”Ÿå‘½ï¼š")
         );
 
         for (int i = 0; i < 3; i++) {
@@ -393,13 +393,13 @@ int main() {
         }
 
         // ------------------------
-        // »æÖÆµÃ·Ö
+        // ç»˜åˆ¶å¾—åˆ†
         // ------------------------
         TCHAR scoreText[32];
 
         _stprintf_s(
             scoreText,
-            _T("µÃ·Ö£º%d"),
+            _T("å¾—åˆ†ï¼š%d"),
             score
         );
 
@@ -412,7 +412,7 @@ int main() {
         );
 
         // ------------------------
-        // Ë¢ĞÂÓÎÏ·»­Ãæ
+        // åˆ·æ–°æ¸¸æˆç”»é¢
         // ------------------------
         if (gameover) {
 
@@ -433,7 +433,7 @@ int main() {
         FlushBatchDraw();
 
         // ------------------------
-        // °´ Esc ÍË³öÓÎÏ·
+        // æŒ‰ Esc é€€å‡ºæ¸¸æˆ
         // ------------------------
         if (
             GetAsyncKeyState(VK_ESCAPE)
@@ -442,12 +442,12 @@ int main() {
             running = false;
         }
 
-        // ¿ØÖÆÖ¡ÂÊ
+        // æ§åˆ¶å¸§ç‡
         Sleep(16);
     }
 
     // ============================
-    // 5. ½áÊøÓÎÏ·
+    // 5. ç»“æŸæ¸¸æˆ
     // ============================
     EndBatchDraw();
 
