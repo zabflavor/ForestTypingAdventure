@@ -1,0 +1,12 @@
+#!/bin/sh
+bad=0
+for f in $(git diff --cached --name-only --diff-filter=ACM | grep -E '\.(cpp|h|hpp|c|txt|md)$'); do
+  if [ -f "$f" ] && ! iconv -f UTF-8 -t UTF-8 "$f" >/dev/null 2>&1; then
+    echo "❌ 非 UTF-8 文件：$f"
+    bad=1
+  fi
+done
+if [ $bad -ne 0 ]; then
+  echo "请先转成 UTF-8：iconv -f GBK -t UTF-8 文件 > 临时 && mv 临时 文件"
+  exit 1
+fi
