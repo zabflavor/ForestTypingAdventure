@@ -32,15 +32,15 @@ wchar_t lowerEnglishLetter(wchar_t letter) {
     return letter;
 }
 
-void typeLetter(Enemy& enemy, wchar_t input) {
+bool typeLetter(Enemy& enemy, wchar_t input) {
     const wchar_t letter = lowerEnglishLetter(input);
     if (letter < L'a' || letter > L'z') {
-        return;
+        return false;
     }
 
     if (letter != lowerEnglishLetter(enemy.word.english[enemy.typedLetters.size()])) {
         enemy.resetSpelling();
-        return;
+        return false;
     }
 
     enemy.typedLetters += input;
@@ -49,6 +49,44 @@ void typeLetter(Enemy& enemy, wchar_t input) {
     enemy.takeDamage(1 + bonusDamage);
     if (wordComplete && enemy.alive) {
         enemy.resetSpelling();
+    }
+    return true;
+}
+
+struct ProjectileEffect {
+    float startX;
+    float startY;
+    float targetX;
+    float targetY;
+    std::chrono::steady_clock::time_point firedAt;
+};
+
+constexpr float projectileFlightTime = 0.22f;
+constexpr float projectileImpactTime = 0.12f;
+
+void drawProjectile(const ProjectileEffect& shot, float age) {
+    if (age < projectileFlightTime) {
+        const float progress = age / projectileFlightTime;
+        const float tail = (std::max)(0.0f, progress - 0.055f);
+        const float dx = shot.targetX - shot.startX;
+        const float dy = shot.targetY - shot.startY;
+        const int x = static_cast<int>(shot.startX + dx * progress);
+        const int y = static_cast<int>(shot.startY + dy * progress);
+        setlinecolor(RGB(255, 176, 50));
+        line(static_cast<int>(shot.startX + dx * tail),
+             static_cast<int>(shot.startY + dy * tail), x, y);
+        setfillcolor(RGB(255, 170, 42));
+        solidcircle(x, y, 6);
+        setfillcolor(RGB(255, 249, 197));
+        solidcircle(x, y, 3);
+    }
+    else {
+        const float progress = (age - projectileFlightTime) / projectileImpactTime;
+        const int radius = 4 + static_cast<int>(14 * progress);
+        const int x = static_cast<int>(shot.targetX);
+        const int y = static_cast<int>(shot.targetY);
+        setlinecolor(RGB(255, 220, 90));
+        circle(x, y, radius);
     }
 }
 
@@ -122,6 +160,7 @@ int main() {
     loadimage(&luobotou,_T("assets/images/luobotou.png"));
     // 创建怪物容器
     std::vector<Enemy> enemies;
+    std::vector<ProjectileEffect> projectiles;
     // 随机数生成器
     std::mt19937 rng(std::random_device{}());
     // 随机生成怪物横坐标
@@ -157,6 +196,9 @@ int main() {
 
     int playerY =
         HEIGHT - playerH;
+
+    const float shotStartX = playerX + playerW * 0.5f;
+    const float shotStartY = playerY + playerH * 0.25f;
 
     // ----------------------------
     // 怪物生成计时
@@ -276,7 +318,9 @@ int main() {
             const bool shift = (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
             const bool capsLock = (GetKeyState(VK_CAPITAL) & 1) != 0;
             const wchar_t base = shift != capsLock ? L'A' : L'a';
-            typeLetter(*target, base + (message.vkcode - 'A'));
+            if (typeLetter(*target, base + (message.vkcode - 'A'))) {
+                projectiles.push_back({shotStartX, shotStartY, target->x, target->y, now});
+            }
             if (!target->alive) {
                 target = selectTarget();
             }
@@ -362,6 +406,17 @@ int main() {
             playerW,
             playerH
         );
+
+        projectiles.erase(
+            std::remove_if(projectiles.begin(), projectiles.end(), [now](const ProjectileEffect& shot) {
+                const float age = std::chrono::duration<float>(now - shot.firedAt).count();
+                return age >= projectileFlightTime + projectileImpactTime;
+            }),
+            projectiles.end()
+        );
+        for (const ProjectileEffect& shot : projectiles) {
+            drawProjectile(shot, std::chrono::duration<float>(now - shot.firedAt).count());
+        }
 
         if (!gameover) {
             setfillcolor(RGB(24, 40, 30));
