@@ -4,6 +4,7 @@
 #include <random>
 #include <chrono>
 #include <algorithm>
+#include <cmath>
 #include <string>
 #include "Enemy.h"
 #pragma comment(lib, "Msimg32.lib")
@@ -115,6 +116,51 @@ void drawTransparentPNG(
         blend
     );
 }
+constexpr int enemySpriteHeight = 80;
+constexpr int enemyTiltStep = 2;
+
+std::vector<IMAGE> loadEnemyFrames(const wchar_t* path) {
+    IMAGE sprite;
+    loadimage(&sprite, path);
+    const int sourceWidth = sprite.getwidth();
+    const int sourceHeight = sprite.getheight();
+    if (sourceWidth <= 0 || sourceHeight <= 0) {
+        return {};
+    }
+
+    const double spriteWidth = sourceWidth * static_cast<double>(enemySpriteHeight) / sourceHeight;
+    const DWORD* source = GetImageBuffer(&sprite);
+    std::vector<IMAGE> frames;
+    frames.reserve(2 * Enemy::maxTiltDegrees / enemyTiltStep + 1);
+
+    for (int degrees = -Enemy::maxTiltDegrees; degrees <= Enemy::maxTiltDegrees; degrees += enemyTiltStep) {
+        const double radians = degrees * 3.141592653589793 / 180.0;
+        const double cosine = std::cos(radians);
+        const double sine = std::sin(radians);
+        const int width = static_cast<int>(std::ceil(spriteWidth * cosine + enemySpriteHeight * std::abs(sine)));
+        const int height = static_cast<int>(std::ceil(enemySpriteHeight * cosine + spriteWidth * std::abs(sine)));
+        frames.emplace_back(width, height);
+        DWORD* pixels = GetImageBuffer(&frames.back());
+
+        // Inverse rotation keeps transparent PNG pixels intact for AlphaBlend.
+        for (int y = 0; y < height; ++y) {
+            const double dy = y + 0.5 - height * 0.5;
+            for (int x = 0; x < width; ++x) {
+                const double dx = x + 0.5 - width * 0.5;
+                const double sourceX = (dx * cosine + dy * sine) * sourceHeight / enemySpriteHeight + sourceWidth * 0.5;
+                const double sourceY = (dy * cosine - dx * sine) * sourceHeight / enemySpriteHeight + sourceHeight * 0.5;
+                DWORD pixel = 0;
+                if (sourceX >= 0 && sourceX < sourceWidth && sourceY >= 0 && sourceY < sourceHeight) {
+                    pixel = source[static_cast<int>(sourceY) * sourceWidth + static_cast<int>(sourceX)];
+                }
+                pixels[y * width + x] = pixel;
+            }
+        }
+    }
+
+    return frames;
+}
+
 // 2. 绘制爱心
 void drawHeart(int x, int y, bool active) {
     COLORREF color;
@@ -151,14 +197,10 @@ int main() {
     IMAGE player;
     loadimage(&player,_T("assets/images/guangtouqiang.png"));
     // 加载四种小怪
-    IMAGE bengbeng;
-    IMAGE jiji;
-    IMAGE maomao;
-    IMAGE luobotou;
-    loadimage(&bengbeng,_T("assets/images/bengbeng.png"));
-    loadimage(&jiji,_T("assets/images/jiji.png"));
-    loadimage(&maomao,_T("assets/images/maomao.png"));
-    loadimage(&luobotou,_T("assets/images/luobotou.png"));
+    auto bengbeng = loadEnemyFrames(L"assets/images/bengbeng.png");
+    auto jiji = loadEnemyFrames(L"assets/images/jiji.png");
+    auto maomao = loadEnemyFrames(L"assets/images/maomao.png");
+    auto luobotou = loadEnemyFrames(L"assets/images/luobotou.png");
     // 创建怪物容器
     std::vector<Enemy> enemies;
     std::vector<ProjectileEffect> projectiles;
@@ -166,7 +208,8 @@ int main() {
     std::mt19937 rng(std::random_device{}());
     // 随机生成怪物横坐标
     std::uniform_int_distribution<int>
-        xDist(60, 1220);
+        xDist(60 + Enemy::swayDistance, WIDTH - 60 - Enemy::swayDistance);
+    std::bernoulli_distribution swayLeftFirst;
     // 随机生成怪物类型
     std::uniform_int_distribution<int>
         typeDist(0, 3);
@@ -248,11 +291,15 @@ int main() {
                     );
 
             // 添加一只新怪物
+            const int health = enemyHealth(rng);
+            const bool leftFirst = swayLeftFirst(rng);
             enemies.emplace_back(
                 randomType,
                 static_cast<float>(randomX),
                 -50.0f,
-                enemyHealth(rng)
+                health,
+                false,
+                leftFirst
             );
 
             lastSpawn = now;
@@ -348,61 +395,39 @@ int main() {
                 continue;
             }
 
-            // 当前怪物的图片
-            IMAGE* enemyImage = nullptr;
-
-            // 根据类型选择图片
+            std::vector<IMAGE>* frames = nullptr;
             switch (enemy.type) {
-
             case EnemyType::BengBeng:
-                enemyImage = &bengbeng;
+                frames = &bengbeng;
                 break;
-
             case EnemyType::JiJi:
-                enemyImage = &jiji;
+                frames = &jiji;
                 break;
-
             case EnemyType::MaoMao:
-                enemyImage = &maomao;
+                frames = &maomao;
                 break;
-
             case EnemyType::LuoBoTou:
-                enemyImage = &luobotou;
+                frames = &luobotou;
                 break;
             }
 
-            // 图片有效才绘制
-            if (enemyImage != nullptr &&
-                enemyImage->getheight() > 0) {
+            if (frames == nullptr || frames->empty()) {
+                continue;
+            }
 
-                // 保持原图比例
-                int enemyH = 80;
+            const auto frameIndex = static_cast<std::size_t>(
+                std::lround((enemy.tiltDegrees() + Enemy::maxTiltDegrees) / enemyTiltStep)
+            );
+            IMAGE& frame = (*frames)[frameIndex];
+            const int width = frame.getwidth();
+            const int height = frame.getheight();
+            const int left = static_cast<int>(enemy.x) - width / 2;
+            const int top = static_cast<int>(enemy.y) - height / 2;
+            drawTransparentPNG(left, top, &frame, width, height);
 
-                int enemyW =
-                    enemyImage->getwidth()
-                    * enemyH
-                    / enemyImage->getheight();
-
-                // 绘制怪物
-                drawTransparentPNG(
-                    static_cast<int>(enemy.x)
-                    - enemyW / 2,
-                    static_cast<int>(enemy.y)
-                    - enemyH / 2,
-                    enemyImage,
-                    enemyW,
-                    enemyH
-                );
-
-                const int enemyX = static_cast<int>(enemy.x);
-                const int spriteTop = static_cast<int>(enemy.y) - enemyH / 2;
-                const bool selected = &enemy == target;
-                if (selected) {
-                    const int spriteLeft = enemyX - enemyW / 2;
-                    setlinecolor(targetColor);
-                    rectangle(spriteLeft - 3, spriteTop - 3,
-                              spriteLeft + enemyW + 3, spriteTop + enemyH + 3);
-                }
+            if (&enemy == target) {
+                setlinecolor(targetColor);
+                rectangle(left - 3, top - 3, left + width + 3, top + height + 3);
             }
         }
 
