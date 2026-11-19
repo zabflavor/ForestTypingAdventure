@@ -12,8 +12,7 @@ enum class EnemyType {
 
 class Enemy {
 public:
-    static constexpr int swayDistance = 28;
-    static constexpr int maxTiltDegrees = 12;
+    static constexpr int walkFrameCount = 12;
 
     EnemyType type;
 
@@ -30,34 +29,37 @@ public:
         float startY,
         int initialHealth,
         bool isBoss = false,
-        bool swayLeftFirst = false
+        float initialStepPhase = 0.0f
     )
         : type(t),
         x(startX),
         y(startY),
-        speed(1.5f),
+        speed(31.0f),
         hp(initialHealth),
         alive(hp > 0),
         boss(isBoss),
-        laneX(startX),
-        swayPhase(swayLeftFirst ? 3.14159265f : 0.0f) {
+        stepPhase(initialStepPhase),
+        stepDuration(0.46f) {
 
         switch (type) {
 
         case EnemyType::BengBeng:
-            speed = 2.5f;
+            speed = 38.0f;
+            stepDuration = 0.40f;
             break;
 
         case EnemyType::JiJi:
-            speed = 1.8f;
+            speed = 34.0f;
+            stepDuration = 0.44f;
             break;
 
         case EnemyType::MaoMao:
-            speed = 1.5f;
+            speed = 31.0f;
             break;
 
         case EnemyType::LuoBoTou:
-            speed = 1.2f;
+            speed = 28.0f;
+            stepDuration = 0.50f;
             break;
         }
     }
@@ -73,20 +75,24 @@ public:
         }
     }
 
-    void update() {
-        y += speed;
-        swayPhase += speed * 0.022f;
-        x = laneX + swayDistance * std::sin(swayPhase);
+    void update(float seconds) {
+        constexpr float fullTurn = 6.2831853f;
+        const float previousStride = std::sin(stepPhase * fullTurn);
+        stepPhase += seconds / stepDuration;
+        stepPhase -= std::floor(stepPhase);
+        const float strideChange = std::sin(stepPhase * fullTurn) - previousStride;
+        // Advance most during the push, then slow down as the feet plant.
+        y += speed * (seconds - 0.13f * stepDuration * strideChange);
     }
 
-    float tiltDegrees() const {
-        return maxTiltDegrees * std::cos(swayPhase);
+    int walkFrame() const {
+        return static_cast<int>(stepPhase * walkFrameCount);
     }
 
 private:
     bool boss;
-    float laneX;
-    float swayPhase;
+    float stepPhase;
+    float stepDuration;
 };
 
 
