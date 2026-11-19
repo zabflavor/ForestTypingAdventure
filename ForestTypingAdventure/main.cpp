@@ -143,7 +143,53 @@ void makeEnemyShadow(IMAGE& shadow) {
     }
 }
 
-std::vector<EnemyFrame> loadEnemyFrames(const wchar_t* path) {
+struct EnemyPose {
+    double tilt = 0.0;
+    double lift = 0.0;
+    double offset = 0.0;
+    double widthScale = 1.0;
+    double heightScale = 1.0;
+};
+
+double stepBeat(double phase, double peak, double halfWidth) {
+    return (std::max)(0.0, 1.0 - std::abs(phase - peak) / halfWidth);
+}
+
+EnemyPose enemyPose(EnemyType type, double phase) {
+    constexpr double fullTurn = 6.283185307179586;
+    const double side = std::sin(phase * fullTurn);
+
+    switch (type) {
+    case EnemyType::BengBeng: {
+        const double hop = stepBeat(phase, 0.50, 0.26);
+        const double crouch = stepBeat(phase, 0.17, 0.13) + stepBeat(phase, 0.78, 0.12);
+        return {8.0 * side, 8.0 * hop, 2.0 * side,
+                1.0 + 0.09 * crouch, 1.0 + 0.06 * hop - 0.11 * crouch};
+    }
+    case EnemyType::JiJi: {
+        const double reach = stepBeat(phase, 0.42, 0.24);
+        const double plant = stepBeat(phase, 0.70, 0.14);
+        return {4.0 * (reach - plant), 2.0 * reach, 3.0 * (reach - plant),
+                1.0 + 0.03 * plant, 1.0 + 0.025 * reach - 0.04 * plant};
+    }
+    case EnemyType::MaoMao: {
+        const double firstHop = stepBeat(phase, 0.25, 0.16);
+        const double secondHop = stepBeat(phase, 0.75, 0.15);
+        const double plant = stepBeat(phase, 0.5, 0.10);
+        return {11.0 * side, 5.0 * firstHop + 3.0 * secondHop, 7.0 * side,
+                1.0 + 0.06 * plant, 1.0 + 0.03 * firstHop - 0.07 * plant};
+    }
+    case EnemyType::LuoBoTou: {
+        const double windup = stepBeat(phase, 0.42, 0.29);
+        const double stomp = stepBeat(phase, 0.75, 0.20);
+        return {5.0 * windup - 4.0 * stomp, 0.0, 2.0 * (windup - stomp),
+                1.0 + 0.12 * stomp, 1.0 + 0.03 * windup - 0.14 * stomp};
+    }
+    }
+    return {};
+}
+
+std::vector<EnemyFrame> loadEnemyFrames(const wchar_t* path, EnemyType type) {
     IMAGE sprite;
     loadimage(&sprite, path);
     const int sourceWidth = sprite.getwidth();
@@ -160,18 +206,16 @@ std::vector<EnemyFrame> loadEnemyFrames(const wchar_t* path) {
     constexpr double pi = 3.141592653589793;
     for (int i = 0; i < Enemy::walkFrameCount; ++i) {
         const double phase = static_cast<double>(i) / Enemy::walkFrameCount;
-        const double push = (std::max)(0.0, 1.0 - std::abs(phase - 0.46) / 0.26);
-        const double landing = (std::max)(0.0, 1.0 - std::abs(phase - 0.75) / 0.14);
-        const double weightShift = std::sin(phase * 2.0 * pi);
-        const double radians = weightShift * 8.0 * pi / 180.0;
+        const EnemyPose pose = enemyPose(type, phase);
+        const double radians = pose.tilt * pi / 180.0;
         const double cosine = std::cos(radians);
         const double sine = std::sin(radians);
-        const double poseWidth = spriteWidth * (1.0 - 0.04 * push + 0.08 * landing);
-        const double poseHeight = enemySpriteHeight * (1.0 + 0.055 * push - 0.10 * landing);
+        const double poseWidth = spriteWidth * pose.widthScale;
+        const double poseHeight = enemySpriteHeight * pose.heightScale;
         const int width = static_cast<int>(std::ceil(poseWidth * cosine + poseHeight * std::abs(sine)));
         const int height = static_cast<int>(std::ceil(poseHeight * cosine + poseWidth * std::abs(sine)));
-        frames.emplace_back(width, height, static_cast<int>(std::lround(7.0 * push)),
-                            static_cast<int>(std::lround(3.0 * weightShift)));
+        frames.emplace_back(width, height, static_cast<int>(std::lround(pose.lift)),
+                            static_cast<int>(std::lround(pose.offset)));
         EnemyFrame& frame = frames.back();
         DWORD* pixels = GetImageBuffer(&frame.image);
 
@@ -233,10 +277,10 @@ int main() {
     IMAGE player;
     loadimage(&player,_T("assets/images/guangtouqiang.png"));
     // 加载四种小怪
-    auto bengbeng = loadEnemyFrames(L"assets/images/bengbeng.png");
-    auto jiji = loadEnemyFrames(L"assets/images/jiji.png");
-    auto maomao = loadEnemyFrames(L"assets/images/maomao.png");
-    auto luobotou = loadEnemyFrames(L"assets/images/luobotou.png");
+    auto bengbeng = loadEnemyFrames(L"assets/images/bengbeng.png", EnemyType::BengBeng);
+    auto jiji = loadEnemyFrames(L"assets/images/jiji.png", EnemyType::JiJi);
+    auto maomao = loadEnemyFrames(L"assets/images/maomao.png", EnemyType::MaoMao);
+    auto luobotou = loadEnemyFrames(L"assets/images/luobotou.png", EnemyType::LuoBoTou);
     IMAGE enemyShadow(enemyShadowWidth, enemyShadowHeight);
     makeEnemyShadow(enemyShadow);
     // 创建怪物容器
@@ -247,6 +291,7 @@ int main() {
     std::uniform_int_distribution<int> typeDist(0, 3);
     std::uniform_int_distribution<int> enemyHealth(4, 8);
     std::uniform_real_distribution<float> initialStepPhase(0.0f, 1.0f);
+    std::uniform_real_distribution<float> stepRate(0.92f, 1.08f);
 
     constexpr int laneCount = 10;
     constexpr int laneMargin = 68;
@@ -276,7 +321,8 @@ int main() {
         const float x = openLanes[chooseLane(rng)];
         const auto type = static_cast<EnemyType>(typeDist(rng));
         const int health = enemyHealth(rng);
-        enemies.emplace_back(type, x, y, health, false, initialStepPhase(rng));
+        const float phase = initialStepPhase(rng);
+        enemies.emplace_back(type, x, y, health, false, phase, stepRate(rng));
     };
 
     std::uniform_int_distribution<std::size_t> firstWord(0, wordCount - 1);
@@ -290,7 +336,8 @@ int main() {
     bool running = true;
     bool gameover = false;
 
-    int lives = 3;
+    constexpr int playerMaxLives = 10;
+    int lives = playerMaxLives;
     int score = 0;
 
     // ----------------------------
@@ -527,14 +574,11 @@ int main() {
             _T("Microsoft YaHei")
         );
 
-        outtextxy(
-            400,
-            30,
-            L"熊出没：森林打字大冒险"
-        );
+        const wchar_t* title = L"熊出没：森林打字大冒险";
+        outtextxy((WIDTH - textwidth(title)) / 2, 30, title);
 
         // ------------------------
-        // 绘制三颗爱心
+        // 绘制生命值
         // ------------------------
         settextstyle(
             20,
@@ -549,13 +593,8 @@ int main() {
             L"生命："
         );
 
-        for (int i = 0; i < 3; i++) {
-
-            drawHeart(
-                110 + i * 38,
-                32,
-                i < lives
-            );
+        for (int i = 0; i < playerMaxLives; ++i) {
+            drawHeart(100 + i * 34, 32, i < lives);
         }
 
         // ------------------------
