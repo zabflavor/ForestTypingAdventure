@@ -11,6 +11,11 @@
 const int WIDTH = 1280;
 const int HEIGHT = 720;
 
+struct WordPair {
+    const wchar_t* chinese;
+    const wchar_t* english;
+};
+
 const WordPair WORD_BANK[] = {
     {L"苹果", L"apple"},
     {L"香蕉", L"banana"},
@@ -25,6 +30,8 @@ const WordPair WORD_BANK[] = {
     {L"老虎", L"tiger"},
     {L"松鼠", L"squirrel"}
 };
+constexpr std::size_t wordCount = sizeof(WORD_BANK) / sizeof(WORD_BANK[0]);
+
 wchar_t lowerEnglishLetter(wchar_t letter) {
     if (letter >= L'A' && letter <= L'Z') {
         return letter - L'A' + L'a';
@@ -32,24 +39,18 @@ wchar_t lowerEnglishLetter(wchar_t letter) {
     return letter;
 }
 
-bool typeLetter(Enemy& enemy, wchar_t input) {
+bool typeLetter(const WordPair& word, std::wstring& typedLetters, wchar_t input) {
     const wchar_t letter = lowerEnglishLetter(input);
     if (letter < L'a' || letter > L'z') {
         return false;
     }
 
-    if (letter != lowerEnglishLetter(enemy.word.english[enemy.typedLetters.size()])) {
-        enemy.resetSpelling();
+    if (letter != lowerEnglishLetter(word.english[typedLetters.size()])) {
+        typedLetters.clear();
         return false;
     }
 
-    enemy.typedLetters += input;
-    const bool wordComplete = enemy.word.english[enemy.typedLetters.size()] == L'\0';
-    const int bonusDamage = wordComplete && enemy.isBoss() ? 2 : 0;
-    enemy.takeDamage(1 + bonusDamage);
-    if (wordComplete && enemy.alive) {
-        enemy.resetSpelling();
-    }
+    typedLetters += input;
     return true;
 }
 
@@ -169,9 +170,11 @@ int main() {
     // 随机生成怪物类型
     std::uniform_int_distribution<int>
         typeDist(0, 3);
-    std::uniform_int_distribution<std::size_t> wordDist(
-        0, sizeof(WORD_BANK) / sizeof(WORD_BANK[0]) - 1
-    );
+    std::uniform_int_distribution<int> enemyHealth(4, 8);
+    std::uniform_int_distribution<std::size_t> firstWord(0, wordCount - 1);
+    std::uniform_int_distribution<std::size_t> nextWordOffset(1, wordCount - 1);
+    std::size_t wordIndex = firstWord(rng);
+    std::wstring typedLetters;
 
     // ----------------------------
     // 游戏状态
@@ -249,7 +252,7 @@ int main() {
                 randomType,
                 static_cast<float>(randomX),
                 -50.0f,
-                WORD_BANK[wordDist(rng)]
+                enemyHealth(rng)
             );
 
             lastSpawn = now;
@@ -310,7 +313,7 @@ int main() {
         ExMessage message;
         // Drain all events so mouse movement cannot fill the EasyX queue.
         while (peekmessage(&message)) {
-            if (target == nullptr || message.message != WM_KEYDOWN || message.prevdown ||
+            if (gameover || message.message != WM_KEYDOWN || message.prevdown ||
                 message.vkcode < 'A' || message.vkcode > 'Z') {
                 continue;
             }
@@ -318,11 +321,24 @@ int main() {
             const bool shift = (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
             const bool capsLock = (GetKeyState(VK_CAPITAL) & 1) != 0;
             const wchar_t base = shift != capsLock ? L'A' : L'a';
-            if (typeLetter(*target, base + (message.vkcode - 'A'))) {
-                projectiles.push_back({shotStartX, shotStartY, target->x, target->y, now});
+            const WordPair& word = WORD_BANK[wordIndex];
+            if (!typeLetter(word, typedLetters, base + (message.vkcode - 'A'))) {
+                continue;
             }
-            if (!target->alive) {
-                target = selectTarget();
+
+            const bool wordComplete = word.english[typedLetters.size()] == L'\0';
+            if (target != nullptr) {
+                projectiles.push_back({shotStartX, shotStartY, target->x, target->y, now});
+                const int bonusDamage = wordComplete && target->isBoss() ? 2 : 0;
+                target->takeDamage(1 + bonusDamage);
+                if (!target->alive) {
+                    target = selectTarget();
+                }
+            }
+
+            if (wordComplete) {
+                typedLetters.clear();
+                wordIndex = (wordIndex + nextWordOffset(rng)) % wordCount;
             }
         }
 
@@ -387,12 +403,6 @@ int main() {
                     rectangle(spriteLeft - 3, spriteTop - 3,
                               spriteLeft + enemyW + 3, spriteTop + enemyH + 3);
                 }
-
-                setbkmode(TRANSPARENT);
-                settextstyle(24, 0, _T("Microsoft YaHei"));
-                settextcolor(selected ? targetColor : WHITE);
-                outtextxy(enemyX - textwidth(enemy.word.chinese) / 2,
-                          spriteTop - 35, enemy.word.chinese);
             }
         }
 
@@ -424,25 +434,20 @@ int main() {
             setbkmode(TRANSPARENT);
             settextstyle(20, 0, _T("Microsoft YaHei"));
             settextcolor(WHITE);
-            if (target == nullptr) {
-                outtextxy(40, HEIGHT - 84, L"等待目标");
-            }
-            else {
-                outtextxy(40, HEIGHT - 84, L"输入进度");
-                std::wstring progress;
-                for (std::size_t i = 0; target->word.english[i] != L'\0'; ++i) {
-                    if (i != 0) {
-                        progress += L' ';
-                    }
-                    progress += i < target->typedLetters.size()
-                        ? target->typedLetters[i]
-                        : L'_';
-                }
+            const WordPair& word = WORD_BANK[wordIndex];
+            outtextxy(40, HEIGHT - 84, word.chinese);
 
-                settextstyle(24, 0, _T("Consolas"));
-                settextcolor(targetColor);
-                outtextxy(40, HEIGHT - 55, progress.c_str());
+            std::wstring progress;
+            for (std::size_t i = 0; word.english[i] != L'\0'; ++i) {
+                if (i != 0) {
+                    progress += L' ';
+                }
+                progress += i < typedLetters.size() ? typedLetters[i] : L'_';
             }
+
+            settextstyle(24, 0, _T("Consolas"));
+            settextcolor(targetColor);
+            outtextxy(40, HEIGHT - 55, progress.c_str());
         }
 
         // ------------------------
