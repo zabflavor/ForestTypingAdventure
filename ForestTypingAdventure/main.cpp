@@ -266,12 +266,19 @@ int main() {
 
         Enemy* target = gameover ? nullptr : selectTarget();
         ExMessage message;
-        while (peekmessage(&message, EX_CHAR)) {
-            if (target != nullptr) {
-                typeLetter(*target, message.ch);
-                if (!target->alive) {
-                    target = selectTarget();
-                }
+        // Drain all events so mouse movement cannot fill the EasyX queue.
+        while (peekmessage(&message)) {
+            if (target == nullptr || message.message != WM_KEYDOWN || message.prevdown ||
+                message.vkcode < 'A' || message.vkcode > 'Z') {
+                continue;
+            }
+
+            const bool shift = (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
+            const bool capsLock = (GetKeyState(VK_CAPITAL) & 1) != 0;
+            const wchar_t base = shift != capsLock ? L'A' : L'a';
+            typeLetter(*target, base + (message.vkcode - 'A'));
+            if (!target->alive) {
+                target = selectTarget();
             }
         }
 
