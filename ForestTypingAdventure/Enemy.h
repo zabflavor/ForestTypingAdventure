@@ -29,7 +29,8 @@ public:
         float startY,
         int initialHealth,
         bool isBoss = false,
-        float initialStepPhase = 0.0f
+        float initialStepPhase = 0.0f,
+        float stepRate = 1.0f
     )
         : type(t),
         x(startX),
@@ -50,7 +51,7 @@ public:
 
         case EnemyType::JiJi:
             speed = 34.0f;
-            stepDuration = 0.44f;
+            stepDuration = 0.57f;
             break;
 
         case EnemyType::MaoMao:
@@ -59,9 +60,10 @@ public:
 
         case EnemyType::LuoBoTou:
             speed = 28.0f;
-            stepDuration = 0.50f;
+            stepDuration = 0.65f;
             break;
         }
+        stepDuration /= stepRate;
     }
 
     bool isBoss() const {
@@ -76,13 +78,11 @@ public:
     }
 
     void update(float seconds) {
-        constexpr float fullTurn = 6.2831853f;
-        const float previousStride = std::sin(stepPhase * fullTurn);
+        const float previousStride = strideOffset();
         stepPhase += seconds / stepDuration;
         stepPhase -= std::floor(stepPhase);
-        const float strideChange = std::sin(stepPhase * fullTurn) - previousStride;
-        // Advance most during the push, then slow down as the feet plant.
-        y += speed * (seconds - 0.13f * stepDuration * strideChange);
+        const float strideChange = strideOffset() - previousStride;
+        y += speed * (seconds + stepDuration * strideChange);
     }
 
     int walkFrame() const {
@@ -93,6 +93,22 @@ private:
     bool boss;
     float stepPhase;
     float stepDuration;
+
+    float strideOffset() const {
+        constexpr float fullTurn = 6.2831853f;
+        const float phase = stepPhase * fullTurn;
+        switch (type) {
+        case EnemyType::BengBeng:
+            return -0.14f * std::sin(phase);
+        case EnemyType::JiJi:
+            return -0.075f * std::sin(phase + 0.05f * fullTurn);
+        case EnemyType::MaoMao:
+            return -0.05f * std::sin(2.0f * phase) - 0.025f * std::sin(phase);
+        case EnemyType::LuoBoTou:
+            return -0.145f * std::sin(phase - 0.15f * fullTurn);
+        }
+        return 0.0f;
+    }
 };
 
 
