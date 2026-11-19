@@ -5,6 +5,7 @@
 #include <chrono>
 #include <algorithm>
 #include <cmath>
+#include <array>
 #include <string>
 #include "Enemy.h"
 #pragma comment(lib, "Msimg32.lib")
@@ -117,9 +118,32 @@ void drawTransparentPNG(
     );
 }
 constexpr int enemySpriteHeight = 80;
-constexpr int enemyTiltStep = 2;
+constexpr int enemyShadowWidth = 44;
+constexpr int enemyShadowHeight = 12;
 
-std::vector<IMAGE> loadEnemyFrames(const wchar_t* path) {
+struct EnemyFrame {
+    EnemyFrame(int width, int height, int lift, int offset)
+        : image(width, height), footRow(height - 1), lift(lift), offset(offset) {}
+
+    IMAGE image;
+    int footRow;
+    int lift;
+    int offset;
+};
+
+void makeEnemyShadow(IMAGE& shadow) {
+    DWORD* pixels = GetImageBuffer(&shadow);
+    for (int y = 0; y < enemyShadowHeight; ++y) {
+        const double dy = 2.0 * (y + 0.5) / enemyShadowHeight - 1.0;
+        for (int x = 0; x < enemyShadowWidth; ++x) {
+            const double dx = 2.0 * (x + 0.5) / enemyShadowWidth - 1.0;
+            const double opacity = (std::max)(0.0, 1.0 - dx * dx - dy * dy);
+            pixels[y * enemyShadowWidth + x] = static_cast<DWORD>(104.0 * opacity) << 24;
+        }
+    }
+}
+
+std::vector<EnemyFrame> loadEnemyFrames(const wchar_t* path) {
     IMAGE sprite;
     loadimage(&sprite, path);
     const int sourceWidth = sprite.getwidth();
@@ -130,30 +154,42 @@ std::vector<IMAGE> loadEnemyFrames(const wchar_t* path) {
 
     const double spriteWidth = sourceWidth * static_cast<double>(enemySpriteHeight) / sourceHeight;
     const DWORD* source = GetImageBuffer(&sprite);
-    std::vector<IMAGE> frames;
-    frames.reserve(2 * Enemy::maxTiltDegrees / enemyTiltStep + 1);
+    std::vector<EnemyFrame> frames;
+    frames.reserve(Enemy::walkFrameCount);
 
-    for (int degrees = -Enemy::maxTiltDegrees; degrees <= Enemy::maxTiltDegrees; degrees += enemyTiltStep) {
-        const double radians = degrees * 3.141592653589793 / 180.0;
+    constexpr double pi = 3.141592653589793;
+    for (int i = 0; i < Enemy::walkFrameCount; ++i) {
+        const double phase = static_cast<double>(i) / Enemy::walkFrameCount;
+        const double push = (std::max)(0.0, 1.0 - std::abs(phase - 0.46) / 0.26);
+        const double landing = (std::max)(0.0, 1.0 - std::abs(phase - 0.75) / 0.14);
+        const double weightShift = std::sin(phase * 2.0 * pi);
+        const double radians = weightShift * 8.0 * pi / 180.0;
         const double cosine = std::cos(radians);
         const double sine = std::sin(radians);
-        const int width = static_cast<int>(std::ceil(spriteWidth * cosine + enemySpriteHeight * std::abs(sine)));
-        const int height = static_cast<int>(std::ceil(enemySpriteHeight * cosine + spriteWidth * std::abs(sine)));
-        frames.emplace_back(width, height);
-        DWORD* pixels = GetImageBuffer(&frames.back());
+        const double poseWidth = spriteWidth * (1.0 - 0.04 * push + 0.08 * landing);
+        const double poseHeight = enemySpriteHeight * (1.0 + 0.055 * push - 0.10 * landing);
+        const int width = static_cast<int>(std::ceil(poseWidth * cosine + poseHeight * std::abs(sine)));
+        const int height = static_cast<int>(std::ceil(poseHeight * cosine + poseWidth * std::abs(sine)));
+        frames.emplace_back(width, height, static_cast<int>(std::lround(7.0 * push)),
+                            static_cast<int>(std::lround(3.0 * weightShift)));
+        EnemyFrame& frame = frames.back();
+        DWORD* pixels = GetImageBuffer(&frame.image);
 
-        // Inverse rotation keeps transparent PNG pixels intact for AlphaBlend.
+        // Keep the original alpha and find the visible baseline for each pose.
         for (int y = 0; y < height; ++y) {
             const double dy = y + 0.5 - height * 0.5;
             for (int x = 0; x < width; ++x) {
                 const double dx = x + 0.5 - width * 0.5;
-                const double sourceX = (dx * cosine + dy * sine) * sourceHeight / enemySpriteHeight + sourceWidth * 0.5;
-                const double sourceY = (dy * cosine - dx * sine) * sourceHeight / enemySpriteHeight + sourceHeight * 0.5;
+                const double sourceX = ((dx * cosine + dy * sine) / poseWidth + 0.5) * sourceWidth;
+                const double sourceY = ((dy * cosine - dx * sine) / poseHeight + 0.5) * sourceHeight;
                 DWORD pixel = 0;
                 if (sourceX >= 0 && sourceX < sourceWidth && sourceY >= 0 && sourceY < sourceHeight) {
                     pixel = source[static_cast<int>(sourceY) * sourceWidth + static_cast<int>(sourceX)];
                 }
                 pixels[y * width + x] = pixel;
+                if ((pixel >> 24) >= 128) {
+                    frame.footRow = y;
+                }
             }
         }
     }
@@ -201,19 +237,48 @@ int main() {
     auto jiji = loadEnemyFrames(L"assets/images/jiji.png");
     auto maomao = loadEnemyFrames(L"assets/images/maomao.png");
     auto luobotou = loadEnemyFrames(L"assets/images/luobotou.png");
+    IMAGE enemyShadow(enemyShadowWidth, enemyShadowHeight);
+    makeEnemyShadow(enemyShadow);
     // 创建怪物容器
     std::vector<Enemy> enemies;
     std::vector<ProjectileEffect> projectiles;
     // 随机数生成器
     std::mt19937 rng(std::random_device{}());
-    // 随机生成怪物横坐标
-    std::uniform_int_distribution<int>
-        xDist(60 + Enemy::swayDistance, WIDTH - 60 - Enemy::swayDistance);
-    std::bernoulli_distribution swayLeftFirst;
-    // 随机生成怪物类型
-    std::uniform_int_distribution<int>
-        typeDist(0, 3);
+    std::uniform_int_distribution<int> typeDist(0, 3);
     std::uniform_int_distribution<int> enemyHealth(4, 8);
+    std::uniform_real_distribution<float> initialStepPhase(0.0f, 1.0f);
+
+    constexpr int laneCount = 10;
+    constexpr int laneMargin = 68;
+    constexpr float laneSpacing = 240.0f;
+    constexpr std::size_t maxEnemies = 14;
+    auto spawnEnemy = [&](float y) {
+        if (enemies.size() >= maxEnemies) {
+            return;
+        }
+
+        std::array<float, laneCount> openLanes;
+        int openCount = 0;
+        for (int lane = 0; lane < laneCount; ++lane) {
+            const float x = laneMargin + lane * (WIDTH - 2.0f * laneMargin) / (laneCount - 1);
+            const bool occupied = std::any_of(enemies.begin(), enemies.end(), [x, y](const Enemy& enemy) {
+                return enemy.alive && enemy.x == x && std::abs(enemy.y - y) < laneSpacing;
+            });
+            if (!occupied) {
+                openLanes[openCount++] = x;
+            }
+        }
+        if (openCount == 0) {
+            return;
+        }
+
+        std::uniform_int_distribution<int> chooseLane(0, openCount - 1);
+        const float x = openLanes[chooseLane(rng)];
+        const auto type = static_cast<EnemyType>(typeDist(rng));
+        const int health = enemyHealth(rng);
+        enemies.emplace_back(type, x, y, health, false, initialStepPhase(rng));
+    };
+
     std::uniform_int_distribution<std::size_t> firstWord(0, wordCount - 1);
     std::uniform_int_distribution<std::size_t> nextWordOffset(1, wordCount - 1);
     std::size_t wordIndex = firstWord(rng);
@@ -246,11 +311,13 @@ int main() {
     const float shotStartX = playerX + playerW * 0.5f;
     const float shotStartY = playerY + playerH * 0.25f;
 
-    // ----------------------------
-    // 怪物生成计时
-    // ----------------------------
-    auto lastSpawn =
-        std::chrono::steady_clock::now();
+    spawnEnemy(12.0f);
+    spawnEnemy(-14.0f);
+    spawnEnemy(-40.0f);
+
+    constexpr auto spawnInterval = std::chrono::milliseconds(1350);
+    auto lastFrame = std::chrono::steady_clock::now();
+    auto lastSpawn = lastFrame;
 
     // 开启批量绘图
     BeginBatchDraw();
@@ -268,40 +335,12 @@ int main() {
         // ------------------------
         // 获取当前时间
         // ------------------------
-        auto now =
-            std::chrono::steady_clock::now();
+        const auto now = std::chrono::steady_clock::now();
+        const float seconds = (std::min)(0.05f, std::chrono::duration<float>(now - lastFrame).count());
+        lastFrame = now;
 
-        auto elapsed =
-            std::chrono::duration_cast<
-            std::chrono::milliseconds
-            >(now - lastSpawn).count();
-
-        // ------------------------
-        // 每隔 2 秒生成小怪
-        // ------------------------
-        if (!gameover && elapsed >= 2000) {
-
-            // 随机生成横坐标
-            int randomX = xDist(rng);
-
-            // 随机生成类型
-            EnemyType randomType =
-                static_cast<EnemyType>(
-                    typeDist(rng)
-                    );
-
-            // 添加一只新怪物
-            const int health = enemyHealth(rng);
-            const bool leftFirst = swayLeftFirst(rng);
-            enemies.emplace_back(
-                randomType,
-                static_cast<float>(randomX),
-                -50.0f,
-                health,
-                false,
-                leftFirst
-            );
-
+        if (!gameover && now - lastSpawn >= spawnInterval) {
+            spawnEnemy(-50.0f);
             lastSpawn = now;
         }
 
@@ -317,7 +356,7 @@ int main() {
                     continue;
                 }
 
-                enemy.update();
+                enemy.update(seconds);
                 if (enemy.y >= bottomLine) {
 
                     enemy.alive = false;
@@ -395,7 +434,7 @@ int main() {
                 continue;
             }
 
-            std::vector<IMAGE>* frames = nullptr;
+            std::vector<EnemyFrame>* frames = nullptr;
             switch (enemy.type) {
             case EnemyType::BengBeng:
                 frames = &bengbeng;
@@ -415,15 +454,16 @@ int main() {
                 continue;
             }
 
-            const auto frameIndex = static_cast<std::size_t>(
-                std::lround((enemy.tiltDegrees() + Enemy::maxTiltDegrees) / enemyTiltStep)
-            );
-            IMAGE& frame = (*frames)[frameIndex];
-            const int width = frame.getwidth();
-            const int height = frame.getheight();
-            const int left = static_cast<int>(enemy.x) - width / 2;
-            const int top = static_cast<int>(enemy.y) - height / 2;
-            drawTransparentPNG(left, top, &frame, width, height);
+            EnemyFrame& frame = (*frames)[enemy.walkFrame()];
+            const int width = frame.image.getwidth();
+            const int height = frame.image.getheight();
+            const int centerX = static_cast<int>(std::lround(enemy.x));
+            const int groundY = static_cast<int>(std::lround(enemy.y)) + enemySpriteHeight / 2 - 5;
+            const int left = centerX + frame.offset - width / 2;
+            const int top = groundY - frame.footRow - frame.lift;
+            drawTransparentPNG(centerX - enemyShadowWidth / 2, groundY - enemyShadowHeight / 2,
+                               &enemyShadow, enemyShadowWidth, enemyShadowHeight);
+            drawTransparentPNG(left, top, &frame.image, width, height);
 
             if (&enemy == target) {
                 setlinecolor(targetColor);
