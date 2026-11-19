@@ -1,8 +1,8 @@
 
 #pragma once
 
-#include <cstddef>
 #include <cwchar>
+#include <string>
 
 struct WordPair {
     const wchar_t* chinese;
@@ -27,7 +27,7 @@ public:
     int hp;
     bool alive;
     WordPair word;
-    std::size_t typedLetters = 0;
+    std::wstring typedLetters;
 
     Enemy(
         EnemyType t,
@@ -72,9 +72,9 @@ public:
     void resetSpelling() {
         if (!boss) {
             // 小怪的剩余血量随本轮拼写进度重置。
-            hp += static_cast<int>(typedLetters);
+            hp += static_cast<int>(typedLetters.size());
         }
-        typedLetters = 0;
+        typedLetters.clear();
     }
 
     void takeDamage(int damage) {

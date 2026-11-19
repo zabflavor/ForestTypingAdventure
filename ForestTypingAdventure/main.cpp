@@ -38,13 +38,13 @@ void typeLetter(Enemy& enemy, wchar_t input) {
         return;
     }
 
-    if (letter != lowerEnglishLetter(enemy.word.english[enemy.typedLetters])) {
+    if (letter != lowerEnglishLetter(enemy.word.english[enemy.typedLetters.size()])) {
         enemy.resetSpelling();
         return;
     }
 
-    ++enemy.typedLetters;
-    const bool wordComplete = enemy.word.english[enemy.typedLetters] == L'\0';
+    enemy.typedLetters += input;
+    const bool wordComplete = enemy.word.english[enemy.typedLetters.size()] == L'\0';
     const int bonusDamage = wordComplete && enemy.isBoss() ? 2 : 0;
     enemy.takeDamage(1 + bonusDamage);
     if (wordComplete && enemy.alive) {
@@ -372,8 +372,8 @@ int main() {
                     if (i != 0) {
                         progress += L' ';
                     }
-                    progress += i < target->typedLetters
-                        ? target->word.english[i]
+                    progress += i < target->typedLetters.size()
+                        ? target->typedLetters[i]
                         : L'_';
                 }
 
