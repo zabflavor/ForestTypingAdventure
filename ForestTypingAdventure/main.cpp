@@ -62,6 +62,97 @@ constexpr float maximumFlightTime = 0.88f;
 constexpr float projectileTrailLength = 84.0f;
 constexpr float projectileImpactTime = 0.14f;
 constexpr float muzzleFlashTime = 0.065f;
+constexpr float recoilTime = 0.17f;
+constexpr float barrelReach = 34.0f;
+
+struct Aim {
+    float x;
+    float y;
+    float distance;
+};
+
+Aim aimAt(float dx, float dy) {
+    const float distance = std::hypot(dx, dy);
+    if (distance <= 0.0f) {
+        return {0.0f, -1.0f, 0.0f};
+    }
+    return {dx / distance, dy / distance, distance};
+}
+
+struct BlasterPose {
+    float gripX;
+    float gripY;
+    Aim aim;
+    float lengthScale;
+    int bodyX;
+    int bodyY;
+
+    POINT point(float along, float across) const {
+        return {
+            std::lround(gripX + aim.x * along * lengthScale - aim.y * across),
+            std::lround(gripY + aim.y * along * lengthScale + aim.x * across)
+        };
+    }
+
+    POINT muzzle() const {
+        return point(barrelReach, 0.0f);
+    }
+};
+
+BlasterPose blasterPose(float handX, float handY, Aim aim, float shotAge) {
+    const float recovery = (std::max)(0.0f, 1.0f - shotAge / recoilTime);
+    const float recoil = recovery * recovery;
+    const int bodyX = static_cast<int>(std::lround(-aim.x * 6.0f * recoil));
+    const int bodyY = static_cast<int>(std::lround(-aim.y * 4.0f * recoil));
+    const float barrelKick = 4.0f * recoil;
+    // At point blank, keep the muzzle short of the target so the tracer flies forward.
+    const float lengthScale = (std::min)(1.0f, (std::max)(0.25f, (aim.distance - 5.0f) / barrelReach));
+    return {handX + bodyX - aim.x * barrelKick, handY + bodyY - aim.y * barrelKick,
+            aim, lengthScale, bodyX, bodyY};
+}
+
+void drawBlaster(const BlasterPose& pose, float shotAge) {
+    auto point = [&pose](float along, float across) { return pose.point(along, across); };
+
+    POINT grip[] = {point(-8, 0), point(3, 0), point(-2, 12), point(-11, 10)};
+    setfillcolor(RGB(60, 42, 32));
+    solidpolygon(grip, 4);
+
+    POINT casing[] = {point(-13, -5), point(-8, -9), point(15, -9), point(20, -5),
+                      point(barrelReach, -5), point(barrelReach, 5), point(-11, 7)};
+    setfillcolor(RGB(32, 37, 41));
+    solidpolygon(casing, 7);
+
+    POINT panel[] = {point(-9, -4), point(-5, -7), point(13, -7), point(16, -4),
+                     point(12, 3), point(-9, 3)};
+    setfillcolor(RGB(102, 123, 122));
+    solidpolygon(panel, 6);
+
+    POINT stripe[] = {point(-7, -4), point(12, -4), point(11, -1), point(-7, -1)};
+    setfillcolor(RGB(221, 194, 128));
+    solidpolygon(stripe, 4);
+
+    POINT tip[] = {point(26, -5), point(barrelReach, -5), point(barrelReach, 5), point(26, 5)};
+    setfillcolor(RGB(211, 124, 41));
+    solidpolygon(tip, 4);
+    const POINT muzzleTop = point(barrelReach, -2);
+    const POINT muzzleBottom = point(barrelReach, 2);
+    setlinecolor(RGB(43, 36, 28));
+    line(muzzleTop.x, muzzleTop.y, muzzleBottom.x, muzzleBottom.y);
+
+    if (shotAge < muzzleFlashTime) {
+        const float reach = (12.0f + 14.0f * (1.0f - shotAge / muzzleFlashTime)) / pose.lengthScale;
+        POINT flash[] = {pose.muzzle(), point(barrelReach + 5.0f, -7),
+                         point(barrelReach + reach, 0), point(barrelReach + 5.0f, 7)};
+        setfillcolor(RGB(255, 201, 46));
+        solidpolygon(flash, 4);
+
+        POINT core[] = {pose.muzzle(), point(barrelReach + 5.0f, -3),
+                        point(barrelReach + reach * 0.68f, 0), point(barrelReach + 5.0f, 3)};
+        setfillcolor(RGB(255, 250, 189));
+        solidpolygon(core, 4);
+    }
+}
 
 struct ProjectileEffect {
     ProjectileEffect(float x, float y, float targetX, float targetY,
@@ -104,16 +195,6 @@ void drawProjectile(const ProjectileEffect& shot, float age) {
         return;
     }
 
-    if (age < muzzleFlashTime) {
-        const float reach = 12.0f + 14.0f * (1.0f - age / muzzleFlashTime);
-        POINT flash[] = {point(-3.0f, 0.0f), point(4.0f, -7.0f), point(reach, 0.0f), point(4.0f, 7.0f)};
-        setfillcolor(RGB(255, 201, 46));
-        solidpolygon(flash, 4);
-        POINT core[] = {point(0.0f, 0.0f), point(4.0f, -3.0f), point(reach * 0.68f, 0.0f), point(4.0f, 3.0f)};
-        setfillcolor(RGB(255, 250, 189));
-        solidpolygon(core, 4);
-    }
-
     const float headDistance = shot.distance * age / shot.flightTime;
     auto atHead = [&point, headDistance](float along, float across) {
         return point(headDistance + along, across);
@@ -130,12 +211,14 @@ void drawProjectile(const ProjectileEffect& shot, float age) {
         solidpolygon(inner, 3);
     }
 
-    POINT bullet[] = {atHead(-13.0f, -3.5f), atHead(0.0f, -3.5f), atHead(7.0f, 0.0f),
-                      atHead(0.0f, 3.5f), atHead(-13.0f, 3.5f)};
+    const float rear = -(std::min)(13.0f, headDistance);
+    POINT bullet[] = {atHead(rear, -3.5f), atHead(0.0f, -3.5f), atHead(7.0f, 0.0f),
+                      atHead(0.0f, 3.5f), atHead(rear, 3.5f)};
     setfillcolor(RGB(255, 210, 72));
     solidpolygon(bullet, 5);
-    POINT shine[] = {atHead(-10.0f, -1.5f), atHead(0.0f, -1.5f), atHead(7.0f, 0.0f),
-                     atHead(0.0f, 1.5f), atHead(-10.0f, 1.5f)};
+    const float shineRear = -(std::min)(10.0f, headDistance);
+    POINT shine[] = {atHead(shineRear, -1.5f), atHead(0.0f, -1.5f), atHead(7.0f, 0.0f),
+                     atHead(0.0f, 1.5f), atHead(shineRear, 1.5f)};
     setfillcolor(RGB(255, 253, 216));
     solidpolygon(shine, 5);
 }
@@ -402,8 +485,8 @@ int main() {
     int playerY =
         HEIGHT - playerH;
 
-    const float shotStartX = playerX + playerW * 0.19f;
-    const float shotStartY = playerY + playerH * 0.63f;
+    const float handX = playerX + playerW * 0.19f;
+    const float handY = playerY + playerH * 0.63f;
 
     spawnEnemy(12.0f);
     spawnEnemy(-14.0f);
@@ -412,6 +495,9 @@ int main() {
     constexpr auto spawnInterval = std::chrono::milliseconds(1350);
     auto lastFrame = std::chrono::steady_clock::now();
     auto lastSpawn = lastFrame;
+    auto lastPlayerShot = lastFrame - std::chrono::seconds(1);
+    const Aim idleAim{0.0f, -1.0f, barrelReach + 5.0f};
+    Aim firedAim = idleAim;
 
     // 开启批量绘图
     BeginBatchDraw();
@@ -508,7 +594,11 @@ int main() {
 
             const bool wordComplete = word.english[typedLetters.size()] == L'\0';
             if (target != nullptr) {
-                projectiles.emplace_back(shotStartX, shotStartY, target->x, target->y, now);
+                firedAim = aimAt(target->x - handX, target->y - handY);
+                const POINT muzzle = blasterPose(handX, handY, firedAim, 0.0f).muzzle();
+                projectiles.emplace_back(static_cast<float>(muzzle.x), static_cast<float>(muzzle.y),
+                                         target->x, target->y, now);
+                lastPlayerShot = now;
                 const int bonusDamage = wordComplete && target->isBoss() ? 2 : 0;
                 target->takeDamage(1 + bonusDamage);
                 if (!target->alive) {
@@ -568,13 +658,12 @@ int main() {
         // ------------------------
         // 绘制光头强
         // ------------------------
-        drawTransparentPNG(
-            playerX,
-            playerY,
-            &player,
-            playerW,
-            playerH
-        );
+        const float shotAge = std::chrono::duration<float>(now - lastPlayerShot).count();
+        const Aim currentAim = target != nullptr ? aimAt(target->x - handX, target->y - handY) : idleAim;
+        const Aim visibleAim = shotAge < recoilTime ? firedAim : currentAim;
+        const BlasterPose pose = blasterPose(handX, handY, visibleAim, shotAge);
+        drawTransparentPNG(playerX + pose.bodyX, playerY + pose.bodyY, &player, playerW, playerH);
+        drawBlaster(pose, shotAge);
 
         projectiles.erase(
             std::remove_if(projectiles.begin(), projectiles.end(), [now](const ProjectileEffect& shot) {
