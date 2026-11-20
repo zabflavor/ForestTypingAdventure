@@ -56,41 +56,88 @@ bool typeLetter(const WordPair& word, std::wstring& typedLetters, wchar_t input)
     return true;
 }
 
+constexpr float projectileSpeed = 780.0f;
+constexpr float minimumFlightTime = 0.34f;
+constexpr float maximumFlightTime = 0.88f;
+constexpr float projectileTrailLength = 84.0f;
+constexpr float projectileImpactTime = 0.14f;
+constexpr float muzzleFlashTime = 0.065f;
+
 struct ProjectileEffect {
+    ProjectileEffect(float x, float y, float targetX, float targetY,
+                     std::chrono::steady_clock::time_point firedAt)
+        : startX(x), startY(y), firedAt(firedAt),
+        distance(std::hypot(targetX - x, targetY - y)),
+        directionX(distance > 0.0f ? (targetX - x) / distance : 0.0f),
+        directionY(distance > 0.0f ? (targetY - y) / distance : -1.0f),
+        flightTime((std::min)(maximumFlightTime, (std::max)(minimumFlightTime, distance / projectileSpeed))) {}
+
     float startX;
     float startY;
-    float targetX;
-    float targetY;
     std::chrono::steady_clock::time_point firedAt;
+    float distance;
+    float directionX;
+    float directionY;
+    float flightTime;
 };
 
-constexpr float projectileFlightTime = 0.22f;
-constexpr float projectileImpactTime = 0.12f;
-
 void drawProjectile(const ProjectileEffect& shot, float age) {
-    if (age < projectileFlightTime) {
-        const float progress = age / projectileFlightTime;
-        const float tail = (std::max)(0.0f, progress - 0.055f);
-        const float dx = shot.targetX - shot.startX;
-        const float dy = shot.targetY - shot.startY;
-        const int x = static_cast<int>(shot.startX + dx * progress);
-        const int y = static_cast<int>(shot.startY + dy * progress);
-        setlinecolor(RGB(255, 176, 50));
-        line(static_cast<int>(shot.startX + dx * tail),
-             static_cast<int>(shot.startY + dy * tail), x, y);
-        setfillcolor(RGB(255, 170, 42));
-        solidcircle(x, y, 6);
-        setfillcolor(RGB(255, 249, 197));
-        solidcircle(x, y, 3);
+    auto point = [&shot](float along, float across) -> POINT {
+        return {
+            std::lround(shot.startX + shot.directionX * along - shot.directionY * across),
+            std::lround(shot.startY + shot.directionY * along + shot.directionX * across)
+        };
+    };
+
+    if (age >= shot.flightTime) {
+        const float spread = 4.0f + 9.0f * (age - shot.flightTime) / projectileImpactTime;
+        setlinecolor(RGB(255, 207, 72));
+        for (int side : {-1, 1}) {
+            const POINT start = point(shot.distance, side * 2.0f);
+            const POINT end = point(shot.distance + spread * 0.6f, side * spread);
+            line(start.x, start.y, end.x, end.y);
+        }
+        const POINT tip = point(shot.distance + spread, 0.0f);
+        const POINT center = point(shot.distance + 2.0f, 0.0f);
+        setlinecolor(RGB(255, 246, 169));
+        line(center.x, center.y, tip.x, tip.y);
+        return;
     }
-    else {
-        const float progress = (age - projectileFlightTime) / projectileImpactTime;
-        const int radius = 4 + static_cast<int>(14 * progress);
-        const int x = static_cast<int>(shot.targetX);
-        const int y = static_cast<int>(shot.targetY);
-        setlinecolor(RGB(255, 220, 90));
-        circle(x, y, radius);
+
+    if (age < muzzleFlashTime) {
+        const float reach = 12.0f + 14.0f * (1.0f - age / muzzleFlashTime);
+        POINT flash[] = {point(-3.0f, 0.0f), point(4.0f, -7.0f), point(reach, 0.0f), point(4.0f, 7.0f)};
+        setfillcolor(RGB(255, 201, 46));
+        solidpolygon(flash, 4);
+        POINT core[] = {point(0.0f, 0.0f), point(4.0f, -3.0f), point(reach * 0.68f, 0.0f), point(4.0f, 3.0f)};
+        setfillcolor(RGB(255, 250, 189));
+        solidpolygon(core, 4);
     }
+
+    const float headDistance = shot.distance * age / shot.flightTime;
+    auto atHead = [&point, headDistance](float along, float across) {
+        return point(headDistance + along, across);
+    };
+
+    const float trail = (std::min)(projectileTrailLength, headDistance);
+    if (trail > 1.0f) {
+        POINT outer[] = {atHead(-trail, 0.0f), atHead(-trail * 0.42f, -2.0f),
+                         atHead(0.0f, -4.5f), atHead(0.0f, 4.5f), atHead(-trail * 0.42f, 2.0f)};
+        setfillcolor(RGB(168, 102, 29));
+        solidpolygon(outer, 5);
+        POINT inner[] = {atHead(-trail * 0.86f, 0.0f), atHead(0.0f, -2.5f), atHead(0.0f, 2.5f)};
+        setfillcolor(RGB(255, 192, 46));
+        solidpolygon(inner, 3);
+    }
+
+    POINT bullet[] = {atHead(-13.0f, -3.5f), atHead(0.0f, -3.5f), atHead(7.0f, 0.0f),
+                      atHead(0.0f, 3.5f), atHead(-13.0f, 3.5f)};
+    setfillcolor(RGB(255, 210, 72));
+    solidpolygon(bullet, 5);
+    POINT shine[] = {atHead(-10.0f, -1.5f), atHead(0.0f, -1.5f), atHead(7.0f, 0.0f),
+                     atHead(0.0f, 1.5f), atHead(-10.0f, 1.5f)};
+    setfillcolor(RGB(255, 253, 216));
+    solidpolygon(shine, 5);
 }
 
 // 1. 绘制透明 PNG
@@ -355,8 +402,8 @@ int main() {
     int playerY =
         HEIGHT - playerH;
 
-    const float shotStartX = playerX + playerW * 0.5f;
-    const float shotStartY = playerY + playerH * 0.25f;
+    const float shotStartX = playerX + playerW * 0.19f;
+    const float shotStartY = playerY + playerH * 0.63f;
 
     spawnEnemy(12.0f);
     spawnEnemy(-14.0f);
@@ -461,7 +508,7 @@ int main() {
 
             const bool wordComplete = word.english[typedLetters.size()] == L'\0';
             if (target != nullptr) {
-                projectiles.push_back({shotStartX, shotStartY, target->x, target->y, now});
+                projectiles.emplace_back(shotStartX, shotStartY, target->x, target->y, now);
                 const int bonusDamage = wordComplete && target->isBoss() ? 2 : 0;
                 target->takeDamage(1 + bonusDamage);
                 if (!target->alive) {
@@ -532,7 +579,7 @@ int main() {
         projectiles.erase(
             std::remove_if(projectiles.begin(), projectiles.end(), [now](const ProjectileEffect& shot) {
                 const float age = std::chrono::duration<float>(now - shot.firedAt).count();
-                return age >= projectileFlightTime + projectileImpactTime;
+                return age >= shot.flightTime + projectileImpactTime;
             }),
             projectiles.end()
         );
