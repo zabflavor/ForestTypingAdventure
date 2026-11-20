@@ -63,7 +63,7 @@ constexpr float projectileTrailLength = 84.0f;
 constexpr float projectileImpactTime = 0.14f;
 constexpr float muzzleFlashTime = 0.065f;
 constexpr float recoilTime = 0.17f;
-constexpr float barrelReach = 34.0f;
+constexpr float barrelReach = 42.0f;
 
 struct Aim {
     float x;
@@ -111,34 +111,8 @@ BlasterPose blasterPose(float handX, float handY, Aim aim, float shotAge) {
             aim, lengthScale, bodyX, bodyY};
 }
 
-void drawBlaster(const BlasterPose& pose, float shotAge) {
+void drawMuzzleFlash(const BlasterPose& pose, float shotAge) {
     auto point = [&pose](float along, float across) { return pose.point(along, across); };
-
-    POINT grip[] = {point(-8, 0), point(3, 0), point(-2, 12), point(-11, 10)};
-    setfillcolor(RGB(60, 42, 32));
-    solidpolygon(grip, 4);
-
-    POINT casing[] = {point(-13, -5), point(-8, -9), point(15, -9), point(20, -5),
-                      point(barrelReach, -5), point(barrelReach, 5), point(-11, 7)};
-    setfillcolor(RGB(32, 37, 41));
-    solidpolygon(casing, 7);
-
-    POINT panel[] = {point(-9, -4), point(-5, -7), point(13, -7), point(16, -4),
-                     point(12, 3), point(-9, 3)};
-    setfillcolor(RGB(102, 123, 122));
-    solidpolygon(panel, 6);
-
-    POINT stripe[] = {point(-7, -4), point(12, -4), point(11, -1), point(-7, -1)};
-    setfillcolor(RGB(221, 194, 128));
-    solidpolygon(stripe, 4);
-
-    POINT tip[] = {point(26, -5), point(barrelReach, -5), point(barrelReach, 5), point(26, 5)};
-    setfillcolor(RGB(211, 124, 41));
-    solidpolygon(tip, 4);
-    const POINT muzzleTop = point(barrelReach, -2);
-    const POINT muzzleBottom = point(barrelReach, 2);
-    setlinecolor(RGB(43, 36, 28));
-    line(muzzleTop.x, muzzleTop.y, muzzleBottom.x, muzzleBottom.y);
 
     if (shotAge < muzzleFlashTime) {
         const float reach = (12.0f + 14.0f * (1.0f - shotAge / muzzleFlashTime)) / pose.lengthScale;
@@ -247,6 +221,48 @@ void drawTransparentPNG(
         blend
     );
 }
+constexpr int blasterCanvasSize = 104;
+
+void drawBlasterSprite(const BlasterPose& pose, IMAGE& sprite, IMAGE& canvas) {
+    const int sourceWidth = sprite.getwidth();
+    const int sourceHeight = sprite.getheight();
+    if (sourceWidth <= 0 || sourceHeight <= 0) {
+        return;
+    }
+
+    // The source pivot sits on the barrel axis, just above the trigger.
+    const float pivotX = sourceWidth * (1440.0f / 2172.0f);
+    const float pivotY = sourceHeight * (311.0f / 724.0f);
+    const Aim spriteAim = aimAt(sourceWidth * (79.0f / 2172.0f) - pivotX,
+                                sourceHeight * (194.0f / 724.0f) - pivotY);
+    const float sourceScale = spriteAim.distance / (barrelReach * pose.lengthScale);
+    const float sideScale = pose.aim.x > 0.0f ? -sourceScale : sourceScale;
+    const int left = static_cast<int>(std::lround(pose.gripX)) - blasterCanvasSize / 2;
+    const int top = static_cast<int>(std::lround(pose.gripY)) - blasterCanvasSize / 2;
+
+    // Finish drawing with the previous bitmap before changing its pixels.
+    GdiFlush();
+    const DWORD* source = GetImageBuffer(&sprite);
+    DWORD* pixels = GetImageBuffer(&canvas);
+    for (int y = 0; y < blasterCanvasSize; ++y) {
+        const float dy = top + y + 0.5f - pose.gripY;
+        for (int x = 0; x < blasterCanvasSize; ++x) {
+            const float dx = left + x + 0.5f - pose.gripX;
+            const float along = (dx * pose.aim.x + dy * pose.aim.y) * sourceScale;
+            const float across = (dy * pose.aim.x - dx * pose.aim.y) * sideScale;
+            const float sourceX = pivotX + along * spriteAim.x - across * spriteAim.y;
+            const float sourceY = pivotY + along * spriteAim.y + across * spriteAim.x;
+            DWORD pixel = 0;
+            if (sourceX >= 0.0f && sourceX < sourceWidth && sourceY >= 0.0f && sourceY < sourceHeight) {
+                pixel = source[static_cast<int>(sourceY) * sourceWidth + static_cast<int>(sourceX)];
+            }
+            pixels[y * blasterCanvasSize + x] = pixel;
+        }
+    }
+
+    drawTransparentPNG(left, top, &canvas, blasterCanvasSize, blasterCanvasSize);
+}
+
 constexpr int enemySpriteHeight = 80;
 constexpr int enemyShadowWidth = 44;
 constexpr int enemyShadowHeight = 12;
@@ -406,6 +422,9 @@ int main() {
     // 加载光头强
     IMAGE player;
     loadimage(&player,_T("assets/images/guangtouqiang.png"));
+    IMAGE toyBlaster;
+    loadimage(&toyBlaster, L"assets/images/toy-blaster.png");
+    IMAGE blasterCanvas(blasterCanvasSize, blasterCanvasSize);
     // 加载四种小怪
     auto bengbeng = loadEnemyFrames(L"assets/images/bengbeng.png", EnemyType::BengBeng);
     auto jiji = loadEnemyFrames(L"assets/images/jiji.png", EnemyType::JiJi);
@@ -663,7 +682,8 @@ int main() {
         const Aim visibleAim = shotAge < recoilTime ? firedAim : currentAim;
         const BlasterPose pose = blasterPose(handX, handY, visibleAim, shotAge);
         drawTransparentPNG(playerX + pose.bodyX, playerY + pose.bodyY, &player, playerW, playerH);
-        drawBlaster(pose, shotAge);
+        drawBlasterSprite(pose, toyBlaster, blasterCanvas);
+        drawMuzzleFlash(pose, shotAge);
 
         projectiles.erase(
             std::remove_if(projectiles.begin(), projectiles.end(), [now](const ProjectileEffect& shot) {
