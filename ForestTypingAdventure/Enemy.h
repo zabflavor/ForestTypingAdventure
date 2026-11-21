@@ -2,7 +2,7 @@
 #pragma once
 
 #include <cmath>
-
+//枚举类class（名字有归属，编译器帮忙检查有没有传错类型）
 enum class EnemyType {
     BengBeng,
     JiJi,

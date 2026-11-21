@@ -14,8 +14,11 @@ const int WIDTH = 1280;
 const int HEIGHT = 720;
 
 struct WordPair {
+    //项目用的是 EasyX 的 Unicode 配置。在这个配置下，`outtextxy` 接收 const wchar_t*，所以传给它的文字要用宽字符串
     const wchar_t* chinese;
     const wchar_t* english;
+    //word.chinese 保存的是「苹」的地址，`word.english` 保存的是 a 的地址。程序从这个地址开始读，遇到 L'\0' 就知道字符串结束了。
+    //如果不用指针，就只能存放一个单字母
 };
 
 const WordPair WORD_BANK[] = {
@@ -33,10 +36,10 @@ const WordPair WORD_BANK[] = {
     {L"松鼠", L"squirrel"}
 };
 constexpr std::size_t wordCount = sizeof(WORD_BANK) / sizeof(WORD_BANK[0]);
-
+//把大写英文字母转成对应的小写字母，其他字符原样返回。wchar_t是宽字符类型
 wchar_t lowerEnglishLetter(wchar_t letter) {
     if (letter >= L'A' && letter <= L'Z') {
-        return letter - L'A' + L'a';
+        return letter - L'A' + L'a';//先算出字符相对于 A 的偏移，再把同样的偏移加到 a 上。比如 C 比 A 大 2，所以结果是 a + 2，也就是 c。
     }
     return letter;
 }
