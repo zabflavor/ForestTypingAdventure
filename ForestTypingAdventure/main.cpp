@@ -490,6 +490,7 @@ int main() {
 
     constexpr int playerMaxLives = 10;
     int lives = playerMaxLives;
+    constexpr int pointsPerDefeat = 1;
     int score = 0;
 
     // ----------------------------
@@ -624,6 +625,9 @@ int main() {
                 const int bonusDamage = wordComplete && target->isBoss() ? 2 : 0;
                 target->takeDamage(1 + bonusDamage);
                 if (!target->alive) {
+                    if (!target->isBoss()) {
+                        score += pointsPerDefeat;
+                    }
                     target = selectTarget();
                 }
             }
