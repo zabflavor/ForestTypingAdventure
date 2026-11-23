@@ -1,5 +1,6 @@
 #include <graphics.h>
 #include <windows.h>
+#include <commdlg.h>
 #include <vector>
 #include <random>
 #include <chrono>
@@ -7,9 +8,13 @@
 #include <cmath>
 #include <array>
 #include <string>
+#include <fstream>
+#include <utility>
 #include "Enemy.h"
 #include "WordBank.h"
+#include "WordBankImport.h"
 #pragma comment(lib, "Msimg32.lib")
+#pragma comment(lib, "Comdlg32.lib")
 // 游戏窗口大小
 const int WIDTH = 1280;
 const int HEIGHT = 720;
@@ -395,11 +400,23 @@ void drawHeart(int x, int y, bool active) {
     solidpolygon(heart, 11);
 }
 
-const WordBank* chooseWordBank(IMAGE& forest) {
+int waitForMenuKey() {
+    for (;;) {
+        ExMessage message;
+        while (peekmessage(&message)) {
+            if (message.message == WM_KEYDOWN && !message.prevdown) {
+                return message.vkcode;
+            }
+        }
+        Sleep(16);
+    }
+}
+
+void drawWordBankMenu(IMAGE& forest, const WordBankImport& imported) {
     putimage(0, 0, &forest);
     const int panelLeft = (WIDTH - 680) / 2;
     setfillcolor(RGB(24, 40, 30));
-    solidrectangle(panelLeft, 120, panelLeft + 680, 595);
+    solidrectangle(panelLeft, 120, panelLeft + 680, 674);
     setbkmode(TRANSPARENT);
     settextcolor(WHITE);
     settextstyle(40, 0, L"Microsoft YaHei");
@@ -416,29 +433,116 @@ const WordBank* chooseWordBank(IMAGE& forest) {
         outtextxy(x + 24, y + 14, label.c_str());
     }
 
-    settextstyle(20, 0, L"Microsoft YaHei");
-    const wchar_t* instructions = L"按 1–8 选择并开始游戏，按 Esc 退出";
-    outtextxy((WIDTH - textwidth(instructions)) / 2, 551, instructions);
-    FlushBatchDraw();
+    solidrectangle(panelLeft + 50, 529, panelLeft + 630, 582);
+    const std::wstring customOption = imported.words.empty()
+        ? L"I  导入自定义词库"
+        : L"9  自定义词库（" + std::to_wstring(imported.words.size()) + L" 词）    I  重新导入";
+    outtextxy(panelLeft + 74, 543, customOption.c_str());
 
+    settextstyle(20, 0, L"Microsoft YaHei");
+    const wchar_t* formatHint = L"UTF-8 文本每行一词，中文释义与英文单词之间按 Tab";
+    outtextxy((WIDTH - textwidth(formatHint)) / 2, 601, formatHint);
+    const wchar_t* instructions = L"按数字键开始游戏，按 I 导入，按 Esc 退出";
+    outtextxy((WIDTH - textwidth(instructions)) / 2, 632, instructions);
+    FlushBatchDraw();
+}
+
+bool importWordBank(WordBankImport& result) {
+    wchar_t path[32768] = {};
+    OPENFILENAMEW dialog{};
+    dialog.lStructSize = sizeof(dialog);
+    dialog.hwndOwner = GetHWnd();
+    dialog.lpstrTitle = L"导入词库（每行用 Tab 分隔中文释义和英文单词）";
+    dialog.lpstrFilter = L"UTF-8 文本 (*.txt;*.tsv)\0*.txt;*.tsv\0所有文件 (*.*)\0*.*\0";
+    dialog.lpstrFile = path;
+    dialog.nMaxFile = static_cast<DWORD>(sizeof(path) / sizeof(path[0]));
+    dialog.Flags = OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+    if (!GetOpenFileNameW(&dialog)) {
+        result.readError = CommDlgExtendedError() != 0;
+        return result.readError;
+    }
+
+    std::ifstream file(path, std::ios::binary);
+    result = readWordBank(file);
+    return true;
+}
+
+void showWordBankImportResult(IMAGE& forest, const WordBankImport& result) {
+    constexpr int perRow = 4;
+    constexpr int perPage = perRow * 6;
+    const int invalidCount = static_cast<int>(result.invalidLines.size());
+    const int lastPage = invalidCount == 0 ? 0 : (invalidCount - 1) / perPage;
+    int page = 0;
     for (;;) {
-        ExMessage message;
-        while (peekmessage(&message)) {
-            if (message.message != WM_KEYDOWN || message.prevdown) {
-                continue;
+        putimage(0, 0, &forest);
+        setfillcolor(RGB(24, 40, 30));
+        solidrectangle(300, 120, 980, 647);
+        setbkmode(TRANSPARENT);
+        settextcolor(WHITE);
+        settextstyle(36, 0, L"Microsoft YaHei");
+        outtextxy(350, 157, L"词库导入结果");
+
+        settextstyle(24, 0, L"Microsoft YaHei");
+        if (result.readError) {
+            outtextxy(350, 225, L"无法完整读取文件，请返回后重新选择。");
+        } else {
+            const std::wstring valid = L"有效词条：" + std::to_wstring(result.words.size());
+            outtextxy(350, 225, valid.c_str());
+            outtextxy(350, 278, invalidCount == 0 ? L"无效行：无" : L"无效行号");
+            const int start = page * perPage;
+            const int onPage = (std::min)(perPage, invalidCount - start);
+            for (int i = 0; i < onPage; ++i) {
+                const std::wstring number = std::to_wstring(result.invalidLines[start + i]);
+                outtextxy(350 + (i % perRow) * 150, 317 + (i / perRow) * 33, number.c_str());
             }
-            const int key = message.vkcode;
-            if (key == VK_ESCAPE) {
-                return nullptr;
-            }
-            if (key >= '1' && key < '1' + kWordBankCount) {
-                return &kWordBanks[key - '1'];
-            }
-            if (key >= VK_NUMPAD1 && key < VK_NUMPAD1 + kWordBankCount) {
-                return &kWordBanks[key - VK_NUMPAD1];
+            if (lastPage > 0) {
+                const std::wstring paging = std::to_wstring(page + 1) + L" / "
+                    + std::to_wstring(lastPage + 1) + L" 页    Page Up / Page Down 翻页";
+                outtextxy(350, 537, paging.c_str());
             }
         }
-        Sleep(16);
+        settextstyle(20, 0, L"Microsoft YaHei");
+        outtextxy(350, 607, L"按 Enter 或 Esc 返回词库选择");
+        FlushBatchDraw();
+
+        const int key = waitForMenuKey();
+        if (key == VK_RETURN || key == VK_ESCAPE) {
+            return;
+        }
+        if (key == VK_PRIOR && page > 0) {
+            --page;
+        }
+        if (key == VK_NEXT && page < lastPage && !result.readError) {
+            ++page;
+        }
+    }
+}
+
+int chooseWordBank(IMAGE& forest, WordBankImport& imported) {
+    for (;;) {
+        drawWordBankMenu(forest, imported);
+        const int key = waitForMenuKey();
+        if (key == VK_ESCAPE) {
+            return -1;
+        }
+        if (key >= '1' && key < '1' + kWordBankCount) {
+            return key - '1';
+        }
+        if (key >= VK_NUMPAD1 && key < VK_NUMPAD1 + kWordBankCount) {
+            return key - VK_NUMPAD1;
+        }
+        if ((key == '9' || key == VK_NUMPAD9) && !imported.words.empty()) {
+            return kWordBankCount;
+        }
+        if (key == 'I') {
+            WordBankImport attempt;
+            if (importWordBank(attempt)) {
+                showWordBankImportResult(forest, attempt);
+                if (!attempt.readError && !attempt.words.empty()) {
+                    imported = std::move(attempt);
+                }
+            }
+        }
     }
 }
 
@@ -448,13 +552,6 @@ int main() {
     // 加载森林背景
     IMAGE forest;
     loadimage(&forest,_T("assets/backgrounds/forest.png"),WIDTH,HEIGHT);
-    BeginBatchDraw();
-    const WordBank* wordBank = chooseWordBank(forest);
-    if (wordBank == nullptr) {
-        EndBatchDraw();
-        closegraph();
-        return 0;
-    }
     // 加载光头强
     IMAGE player;
     loadimage(&player,_T("assets/images/guangtouqiang.png"));
@@ -468,6 +565,25 @@ int main() {
     auto luobotou = loadEnemyFrames(L"assets/images/luobotou.png", EnemyType::LuoBoTou);
     IMAGE enemyShadow(enemyShadowWidth, enemyShadowHeight);
     makeEnemyShadow(enemyShadow);
+
+    BeginBatchDraw();
+    WordBankImport imported;
+    const int bankIndex = chooseWordBank(forest, imported);
+    if (bankIndex < 0) {
+        EndBatchDraw();
+        closegraph();
+        return 0;
+    }
+    std::vector<WordPair> importedViews;
+    if (bankIndex == kWordBankCount) {
+        importedViews.reserve(imported.words.size());
+        for (const ImportedWord& word : imported.words) {
+            importedViews.push_back({word.chinese.c_str(), word.english.c_str()});
+        }
+    }
+    const WordBank customBank{L"自定义词库", importedViews.data(), static_cast<int>(importedViews.size())};
+    const WordBank& wordBank = bankIndex == kWordBankCount ? customBank : kWordBanks[bankIndex];
+
     // 创建怪物容器
     std::vector<Enemy> enemies;
     std::vector<ProjectileEffect> projectiles;
@@ -510,9 +626,8 @@ int main() {
         enemies.emplace_back(type, x, y, health, false, phase, stepRate(rng));
     };
 
-    const int wordCount = wordBank->count;
+    const int wordCount = wordBank.count;
     std::uniform_int_distribution<int> firstWord(0, wordCount - 1);
-    std::uniform_int_distribution<int> nextWordOffset(1, wordCount - 1);
     int wordIndex = firstWord(rng);
     std::wstring typedLetters;
 
@@ -641,7 +756,7 @@ int main() {
             const bool shift = (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
             const bool capsLock = (GetKeyState(VK_CAPITAL) & 1) != 0;
             const wchar_t base = shift != capsLock ? L'A' : L'a';
-            const WordPair& word = wordBank->words[wordIndex];
+            const WordPair& word = wordBank.words[wordIndex];
             if (!typeLetter(word, typedLetters, base + (message.vkcode - 'A'))) {
                 continue;
             }
@@ -665,7 +780,11 @@ int main() {
 
             if (wordComplete) {
                 typedLetters.clear();
-                wordIndex = (wordIndex + nextWordOffset(rng)) % wordCount;
+                if (wordCount > 1) {
+                    std::uniform_int_distribution<int> nextWord(0, wordCount - 2);
+                    const int nextIndex = nextWord(rng);
+                    wordIndex = nextIndex < wordIndex ? nextIndex : nextIndex + 1;
+                }
             }
         }
 
@@ -740,18 +859,30 @@ int main() {
             setbkmode(TRANSPARENT);
             settextstyle(20, 0, _T("Microsoft YaHei"));
             settextcolor(WHITE);
-            const WordPair& word = wordBank->words[wordIndex];
-            outtextxy(40, HEIGHT - 84, word.chinese);
+            const WordPair& word = wordBank.words[wordIndex];
+            RECT hint{40, HEIGHT - 84, 314, HEIGHT - 59};
+            drawtext(word.chinese, &hint, DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
 
             std::wstring progress;
-            for (std::size_t i = 0; word.english[i] != L'\0'; ++i) {
-                if (i != 0) {
+            constexpr int visibleSlots = 10;
+            const int typedCount = static_cast<int>(typedLetters.size());
+            const int start = (std::max)(0, typedCount - visibleSlots + 1);
+            if (start > 0) {
+                progress = L"… ";
+            }
+            int i = start;
+            for (; i - start < visibleSlots && word.english[i] != L'\0'; ++i) {
+                if (i != start) {
                     progress += L' ';
                 }
-                progress += i < typedLetters.size() ? typedLetters[i] : L'_';
+                progress += i < typedCount ? typedLetters[i] : L'_';
+            }
+            const bool moreSlots = word.english[i] != L'\0';
+            if (moreSlots) {
+                progress += L" …";
             }
 
-            settextstyle(24, 0, _T("Consolas"));
+            settextstyle(start > 0 || moreSlots ? 20 : 24, 0, L"Consolas");
             settextcolor(targetColor);
             outtextxy(40, HEIGHT - 55, progress.c_str());
         }
