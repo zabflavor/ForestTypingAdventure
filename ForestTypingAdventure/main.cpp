@@ -8,34 +8,12 @@
 #include <array>
 #include <string>
 #include "Enemy.h"
+#include "WordBank.h"
 #pragma comment(lib, "Msimg32.lib")
 // 游戏窗口大小
 const int WIDTH = 1280;
 const int HEIGHT = 720;
 
-struct WordPair {
-    //项目用的是 EasyX 的 Unicode 配置。在这个配置下，`outtextxy` 接收 const wchar_t*，所以传给它的文字要用宽字符串
-    const wchar_t* chinese;
-    const wchar_t* english;
-    //word.chinese 保存的是「苹」的地址，`word.english` 保存的是 a 的地址。程序从这个地址开始读，遇到 L'\0' 就知道字符串结束了。
-    //如果不用指针，就只能存放一个单字母
-};
-
-const WordPair WORD_BANK[] = {
-    {L"苹果", L"apple"},
-    {L"香蕉", L"banana"},
-    {L"兔子", L"rabbit"},
-    {L"森林", L"forest"},
-    {L"河流", L"river"},
-    {L"石头", L"stone"},
-    {L"树叶", L"leaf"},
-    {L"小鸟", L"bird"},
-    {L"蘑菇", L"mushroom"},
-    {L"花朵", L"flower"},
-    {L"老虎", L"tiger"},
-    {L"松鼠", L"squirrel"}
-};
-constexpr std::size_t wordCount = sizeof(WORD_BANK) / sizeof(WORD_BANK[0]);
 //把大写英文字母转成对应的小写字母，其他字符原样返回。wchar_t是宽字符类型
 wchar_t lowerEnglishLetter(wchar_t letter) {
     if (letter >= L'A' && letter <= L'Z') {
@@ -416,12 +394,67 @@ void drawHeart(int x, int y, bool active) {
     };
     solidpolygon(heart, 11);
 }
+
+const WordBank* chooseWordBank(IMAGE& forest) {
+    putimage(0, 0, &forest);
+    const int panelLeft = (WIDTH - 680) / 2;
+    setfillcolor(RGB(24, 40, 30));
+    solidrectangle(panelLeft, 120, panelLeft + 680, 595);
+    setbkmode(TRANSPARENT);
+    settextcolor(WHITE);
+    settextstyle(40, 0, L"Microsoft YaHei");
+    const wchar_t* title = L"选择词库";
+    outtextxy((WIDTH - textwidth(title)) / 2, 154, title);
+
+    settextstyle(26, 0, L"Microsoft YaHei");
+    setfillcolor(RGB(53, 80, 54));
+    for (int i = 0; i < kWordBankCount; ++i) {
+        const int x = panelLeft + 50 + (i % 2) * 300;
+        const int y = 225 + (i / 2) * 76;
+        solidrectangle(x, y, x + 280, y + 54);
+        const std::wstring label = std::to_wstring(i + 1) + L"  " + kWordBanks[i].name;
+        outtextxy(x + 24, y + 14, label.c_str());
+    }
+
+    settextstyle(20, 0, L"Microsoft YaHei");
+    const wchar_t* instructions = L"按 1–8 选择并开始游戏，按 Esc 退出";
+    outtextxy((WIDTH - textwidth(instructions)) / 2, 551, instructions);
+    FlushBatchDraw();
+
+    for (;;) {
+        ExMessage message;
+        while (peekmessage(&message)) {
+            if (message.message != WM_KEYDOWN || message.prevdown) {
+                continue;
+            }
+            const int key = message.vkcode;
+            if (key == VK_ESCAPE) {
+                return nullptr;
+            }
+            if (key >= '1' && key < '1' + kWordBankCount) {
+                return &kWordBanks[key - '1'];
+            }
+            if (key >= VK_NUMPAD1 && key < VK_NUMPAD1 + kWordBankCount) {
+                return &kWordBanks[key - VK_NUMPAD1];
+            }
+        }
+        Sleep(16);
+    }
+}
+
 int main() {
     // 创建游戏窗口
     initgraph(WIDTH, HEIGHT);
     // 加载森林背景
     IMAGE forest;
     loadimage(&forest,_T("assets/backgrounds/forest.png"),WIDTH,HEIGHT);
+    BeginBatchDraw();
+    const WordBank* wordBank = chooseWordBank(forest);
+    if (wordBank == nullptr) {
+        EndBatchDraw();
+        closegraph();
+        return 0;
+    }
     // 加载光头强
     IMAGE player;
     loadimage(&player,_T("assets/images/guangtouqiang.png"));
@@ -477,9 +510,10 @@ int main() {
         enemies.emplace_back(type, x, y, health, false, phase, stepRate(rng));
     };
 
-    std::uniform_int_distribution<std::size_t> firstWord(0, wordCount - 1);
-    std::uniform_int_distribution<std::size_t> nextWordOffset(1, wordCount - 1);
-    std::size_t wordIndex = firstWord(rng);
+    const int wordCount = wordBank->count;
+    std::uniform_int_distribution<int> firstWord(0, wordCount - 1);
+    std::uniform_int_distribution<int> nextWordOffset(1, wordCount - 1);
+    int wordIndex = firstWord(rng);
     std::wstring typedLetters;
 
     // ----------------------------
@@ -521,9 +555,6 @@ int main() {
     auto lastPlayerShot = lastFrame - std::chrono::seconds(1);
     const Aim idleAim{0.0f, -1.0f, barrelReach + 5.0f};
     Aim firedAim = idleAim;
-
-    // 开启批量绘图
-    BeginBatchDraw();
 
     // ============================
     // 4. 游戏主循环
@@ -610,7 +641,7 @@ int main() {
             const bool shift = (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
             const bool capsLock = (GetKeyState(VK_CAPITAL) & 1) != 0;
             const wchar_t base = shift != capsLock ? L'A' : L'a';
-            const WordPair& word = WORD_BANK[wordIndex];
+            const WordPair& word = wordBank->words[wordIndex];
             if (!typeLetter(word, typedLetters, base + (message.vkcode - 'A'))) {
                 continue;
             }
@@ -709,7 +740,7 @@ int main() {
             setbkmode(TRANSPARENT);
             settextstyle(20, 0, _T("Microsoft YaHei"));
             settextcolor(WHITE);
-            const WordPair& word = WORD_BANK[wordIndex];
+            const WordPair& word = wordBank->words[wordIndex];
             outtextxy(40, HEIGHT - 84, word.chinese);
 
             std::wstring progress;
