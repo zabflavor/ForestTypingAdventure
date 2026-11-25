@@ -8,6 +8,7 @@
 #include <cmath>
 #include <array>
 #include <string>
+#include <map>
 #include <fstream>
 #include <utility>
 #include "Enemy.h"
@@ -41,6 +42,14 @@ bool typeLetter(const WordPair& word, std::wstring& typedLetters, wchar_t input)
     typedLetters += input;
     return true;
 }
+
+struct WordPracticeStats {
+    int mistakeCount = 0;
+    std::map<int, int> mistakesByPosition;  // 位置从 1 开始
+    std::chrono::steady_clock::duration firstKeyTotal{};
+    int firstKeyCount = 0;
+    int perfectStreak = 0;
+};
 
 constexpr float projectileSpeed = 780.0f;
 constexpr float minimumFlightTime = 0.34f;
@@ -630,6 +639,12 @@ int main() {
     std::uniform_int_distribution<int> firstWord(0, wordCount - 1);
     int wordIndex = firstWord(rng);
     std::wstring typedLetters;
+    std::map<std::wstring, WordPracticeStats> practiceStats;
+    auto* currentPractice = &practiceStats[wordBank.words[wordIndex].english];
+    std::chrono::steady_clock::time_point promptShownAt{};
+    bool promptNeedsDisplay = true;
+    bool waitingForFirstKey = true;
+    bool hadMistake = false;
 
     // ----------------------------
     // 游戏状态
@@ -747,17 +762,29 @@ int main() {
         Enemy* target = gameover ? nullptr : selectTarget();
         ExMessage message;
         // Drain all events so mouse movement cannot fill the EasyX queue.
+        // 等新题显示后再接收字母，避免把切题时的积压输入算进新题。
         while (peekmessage(&message)) {
-            if (gameover || message.message != WM_KEYDOWN || message.prevdown ||
+            if (gameover || promptNeedsDisplay || message.message != WM_KEYDOWN || message.prevdown ||
                 message.vkcode < 'A' || message.vkcode > 'Z') {
                 continue;
+            }
+
+            if (waitingForFirstKey) {
+                currentPractice->firstKeyTotal += std::chrono::steady_clock::now() - promptShownAt;
+                ++currentPractice->firstKeyCount;
+                waitingForFirstKey = false;
             }
 
             const bool shift = (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
             const bool capsLock = (GetKeyState(VK_CAPITAL) & 1) != 0;
             const wchar_t base = shift != capsLock ? L'A' : L'a';
             const WordPair& word = wordBank.words[wordIndex];
+            const int position = static_cast<int>(typedLetters.size()) + 1;
             if (!typeLetter(word, typedLetters, base + (message.vkcode - 'A'))) {
+                ++currentPractice->mistakeCount;
+                ++currentPractice->mistakesByPosition[position];
+                currentPractice->perfectStreak = 0;
+                hadMistake = true;
                 continue;
             }
 
@@ -779,12 +806,20 @@ int main() {
             }
 
             if (wordComplete) {
+                if (!hadMistake) {
+                    ++currentPractice->perfectStreak;
+                }
+
                 typedLetters.clear();
                 if (wordCount > 1) {
                     std::uniform_int_distribution<int> nextWord(0, wordCount - 2);
                     const int nextIndex = nextWord(rng);
                     wordIndex = nextIndex < wordIndex ? nextIndex : nextIndex + 1;
                 }
+                currentPractice = &practiceStats[wordBank.words[wordIndex].english];
+                promptNeedsDisplay = true;
+                waitingForFirstKey = true;
+                hadMistake = false;
             }
         }
 
@@ -961,6 +996,10 @@ int main() {
             );
         }
         FlushBatchDraw();
+        if (promptNeedsDisplay && !gameover) {
+            promptShownAt = std::chrono::steady_clock::now();
+            promptNeedsDisplay = false;
+        }
 
         // ------------------------
         // 按 Esc 退出游戏
