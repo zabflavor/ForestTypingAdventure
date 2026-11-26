@@ -8,12 +8,14 @@
 #include <cmath>
 #include <array>
 #include <string>
-#include <map>
+#include <climits>
 #include <fstream>
 #include <utility>
 #include "Enemy.h"
 #include "WordBank.h"
 #include "WordBankImport.h"
+#include "WordPractice.h"
+#include "WordPracticeStorage.h"
 #pragma comment(lib, "Msimg32.lib")
 #pragma comment(lib, "Comdlg32.lib")
 // 游戏窗口大小
@@ -42,14 +44,6 @@ bool typeLetter(const WordPair& word, std::wstring& typedLetters, wchar_t input)
     typedLetters += input;
     return true;
 }
-
-struct WordPracticeStats {
-    int mistakeCount = 0;
-    std::map<int, int> mistakesByPosition;  // 位置从 1 开始
-    std::chrono::steady_clock::duration firstKeyTotal{};
-    int firstKeyCount = 0;
-    int perfectStreak = 0;
-};
 
 constexpr float projectileSpeed = 780.0f;
 constexpr float minimumFlightTime = 0.34f;
@@ -635,12 +629,17 @@ int main() {
         enemies.emplace_back(type, x, y, health, false, phase, stepRate(rng));
     };
 
-    const int wordCount = wordBank.count;
-    std::uniform_int_distribution<int> firstWord(0, wordCount - 1);
-    int wordIndex = firstWord(rng);
+    const WordPracticeStore practiceStore(wordBank, bankIndex);
+    WordPracticeRecords practiceStats;
+    const bool practiceCanSave = practiceStore.load(practiceStats);
+    if (!practiceCanSave) {
+        MessageBoxW(GetHWnd(), L"暂时无法保存此词库的学习进度，本次仍可正常游戏。",
+                    L"学习进度", MB_OK | MB_ICONWARNING);
+    }
+    int wordIndex = choosePracticeWord(wordBank, practiceStats, -1, rng);
     std::wstring typedLetters;
-    std::map<std::wstring, WordPracticeStats> practiceStats;
     auto* currentPractice = &practiceStats[wordBank.words[wordIndex].english];
+    bool practiceSaveFailed = false;
     std::chrono::steady_clock::time_point promptShownAt{};
     bool promptNeedsDisplay = true;
     bool waitingForFirstKey = true;
@@ -760,6 +759,7 @@ int main() {
         };
 
         Enemy* target = gameover ? nullptr : selectTarget();
+        bool practiceChanged = false;
         ExMessage message;
         // Drain all events so mouse movement cannot fill the EasyX queue.
         // 等新题显示后再接收字母，避免把切题时的积压输入算进新题。
@@ -770,8 +770,13 @@ int main() {
             }
 
             if (waitingForFirstKey) {
-                currentPractice->firstKeyTotal += std::chrono::steady_clock::now() - promptShownAt;
-                ++currentPractice->firstKeyCount;
+                if (currentPractice->firstKeyCount < INT_MAX) {
+                    const auto elapsed = std::chrono::steady_clock::now() - promptShownAt;
+                    const auto remaining = (std::chrono::steady_clock::duration::max)() - currentPractice->firstKeyTotal;
+                    currentPractice->firstKeyTotal += (std::min)(elapsed, remaining);
+                    ++currentPractice->firstKeyCount;
+                    practiceChanged = true;
+                }
                 waitingForFirstKey = false;
             }
 
@@ -781,10 +786,13 @@ int main() {
             const WordPair& word = wordBank.words[wordIndex];
             const int position = static_cast<int>(typedLetters.size()) + 1;
             if (!typeLetter(word, typedLetters, base + (message.vkcode - 'A'))) {
-                ++currentPractice->mistakeCount;
-                ++currentPractice->mistakesByPosition[position];
+                if (currentPractice->mistakeCount < INT_MAX) {
+                    ++currentPractice->mistakeCount;
+                    ++currentPractice->mistakesByPosition[position];
+                }
                 currentPractice->perfectStreak = 0;
                 hadMistake = true;
+                practiceChanged = true;
                 continue;
             }
 
@@ -806,21 +814,22 @@ int main() {
             }
 
             if (wordComplete) {
-                if (!hadMistake) {
+                if (!hadMistake && currentPractice->perfectStreak < INT_MAX) {
                     ++currentPractice->perfectStreak;
+                    practiceChanged = true;
                 }
 
                 typedLetters.clear();
-                if (wordCount > 1) {
-                    std::uniform_int_distribution<int> nextWord(0, wordCount - 2);
-                    const int nextIndex = nextWord(rng);
-                    wordIndex = nextIndex < wordIndex ? nextIndex : nextIndex + 1;
-                }
+                wordIndex = choosePracticeWord(wordBank, practiceStats, wordIndex, rng);
                 currentPractice = &practiceStats[wordBank.words[wordIndex].english];
                 promptNeedsDisplay = true;
                 waitingForFirstKey = true;
                 hadMistake = false;
             }
+        }
+
+        if (practiceCanSave && practiceChanged) {
+            practiceSaveFailed = !practiceStore.save(practiceStats);
         }
 
         const COLORREF targetColor = RGB(255, 220, 90);
@@ -1020,6 +1029,10 @@ int main() {
     // ============================
     EndBatchDraw();
 
+    if (practiceSaveFailed && !practiceStore.save(practiceStats)) {
+        MessageBoxW(GetHWnd(), L"学习进度保存失败。",
+                    L"学习进度", MB_OK | MB_ICONWARNING);
+    }
     closegraph();
 
     return 0;
