@@ -415,6 +415,37 @@ int waitForMenuKey() {
     }
 }
 
+constexpr const wchar_t* upgradeNames[] = {L"Boss 整词伤害提升", L"小怪下落减速", L"恢复一点生命"};
+
+int chooseWaveUpgrade() {
+    setfillcolor(RGB(24, 40, 30));
+    solidrectangle(390, 190, 890, 520);
+    setbkmode(TRANSPARENT);
+    settextcolor(WHITE);
+    settextstyle(32, 0, L"Microsoft YaHei");
+    outtextxy(440, 220, L"本波结束，选择一项升级");
+    settextstyle(24, 0, L"Microsoft YaHei");
+    for (int i = 0; i < 3; ++i) {
+        const std::wstring option = std::to_wstring(i + 1) + L"    " + upgradeNames[i];
+        outtextxy(455, 295 + (50 * i), option.c_str());
+    }
+    outtextxy(440, 465, L"按 1、2 或 3 继续，Esc 退出");
+    flushmessage();
+    FlushBatchDraw();
+    for (;;) {
+        const int key = waitForMenuKey();
+        if (key == VK_ESCAPE) {
+            return -1;
+        }
+        if ((key >= '1') && (key <= '3')) {
+            return key - '1';
+        }
+        if ((key >= VK_NUMPAD1) && (key <= VK_NUMPAD3)) {
+            return key - VK_NUMPAD1;
+        }
+    }
+}
+
 void drawWordBankMenu(IMAGE& forest, const WordBankImport& imported, bool advanced) {
     putimage(0, 0, &forest);
     const int panelLeft = (WIDTH - 680) / 2;
@@ -611,6 +642,7 @@ int main() {
     const auto spawnInterval = std::chrono::milliseconds(advanced ? 1650 : 2200);
     constexpr int enemiesPerWave = 8;
     int waveNumber = 0;
+    int lastUpgrade = -1;
     int spawnedThisWave = 0;
     auto spawnEnemy = [&](float y) {
         if (enemies.size() >= maxEnemies) {
@@ -763,8 +795,24 @@ int main() {
                 enemies.end()
             );
             if (!gameover && (spawnedThisWave == enemiesPerWave) && enemies.empty()) {
+                lastUpgrade = chooseWaveUpgrade();
+                if (lastUpgrade < 0) {
+                    break;
+                }
+                flushmessage();
+                const auto resumedAt = std::chrono::steady_clock::now();
+                const auto pausedFor = resumedAt - now;
+                if (waitingForFirstKey && !promptNeedsDisplay) {
+                    promptShownAt += pausedFor;
+                }
+                lastPlayerShot += pausedFor;
+                for (ProjectileEffect& shot : projectiles) {
+                    shot.firedAt += pausedFor;
+                }
                 startWave();
-                lastSpawn = now;
+                lastFrame = resumedAt;
+                lastSpawn = resumedAt;
+                continue;
             }
         }
 
@@ -993,6 +1041,10 @@ int main() {
         wchar_t waveText[32];
         swprintf_s(waveText, L"第 %d 波", waveNumber);
         outtextxy(900, 35, waveText);
+        if (lastUpgrade >= 0) {
+            const std::wstring choice = std::wstring(L"上次选择：") + upgradeNames[lastUpgrade];
+            outtextxy(900, 64, choice.c_str());
+        }
 
         TCHAR scoreText[32];
 
