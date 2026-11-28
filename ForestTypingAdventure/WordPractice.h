@@ -33,7 +33,7 @@ inline double wordPracticeWeight(const WordPracticeStats& stats) {
 }
 
 inline int choosePracticeWord(const WordBank& bank, const WordPracticeRecords& records,
-                              int previousIndex, std::mt19937& rng) {
+                              int previousIndex, std::mt19937& rng, bool advanced) {
     if (bank.count == 1) {
         return 0;
     }
@@ -51,7 +51,10 @@ inline int choosePracticeWord(const WordBank& bank, const WordPracticeRecords& r
 
         hasDifferentWord = true;
         const auto record = records.find(english);
-        weights.push_back(record == records.end() ? 1.0 : wordPracticeWeight(record->second));
+        const double practiceWeight = (record == records.end()) ? 1.0 : wordPracticeWeight(record->second);
+        const bool longWord = (std::wcslen(english) >= 6);
+        const double lengthWeight = (longWord == advanced) ? 2.0 : 1.0;
+        weights.push_back(practiceWeight * lengthWeight);
     }
 
     // 自定义词库有时只有同一拼写的不同释义。
