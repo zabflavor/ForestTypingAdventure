@@ -415,7 +415,7 @@ int waitForMenuKey() {
     }
 }
 
-void drawWordBankMenu(IMAGE& forest, const WordBankImport& imported) {
+void drawWordBankMenu(IMAGE& forest, const WordBankImport& imported, bool advanced) {
     putimage(0, 0, &forest);
     const int panelLeft = (WIDTH - 680) / 2;
     setfillcolor(RGB(24, 40, 30));
@@ -445,7 +445,9 @@ void drawWordBankMenu(IMAGE& forest, const WordBankImport& imported) {
     settextstyle(20, 0, L"Microsoft YaHei");
     const wchar_t* formatHint = L"UTF-8 文本每行一词，中文释义与英文单词之间按 Tab";
     outtextxy((WIDTH - textwidth(formatHint)) / 2, 601, formatHint);
-    const wchar_t* instructions = L"按数字键开始游戏，按 I 导入，按 Esc 退出";
+    const wchar_t* instructions = advanced
+        ? L"进阶档　Tab 切换难度　数字键开始　I 导入　Esc 退出"
+        : L"基础档　Tab 切换难度　数字键开始　I 导入　Esc 退出";
     outtextxy((WIDTH - textwidth(instructions)) / 2, 632, instructions);
     FlushBatchDraw();
 }
@@ -521,12 +523,15 @@ void showWordBankImportResult(IMAGE& forest, const WordBankImport& result) {
     }
 }
 
-int chooseWordBank(IMAGE& forest, WordBankImport& imported) {
+int chooseWordBank(IMAGE& forest, WordBankImport& imported, bool& advanced) {
     for (;;) {
-        drawWordBankMenu(forest, imported);
+        drawWordBankMenu(forest, imported, advanced);
         const int key = waitForMenuKey();
         if (key == VK_ESCAPE) {
             return -1;
+        }
+        if (key == VK_TAB) {
+            advanced = !advanced;
         }
         if (key >= '1' && key < '1' + kWordBankCount) {
             return key - '1';
@@ -571,7 +576,8 @@ int main() {
 
     BeginBatchDraw();
     WordBankImport imported;
-    const int bankIndex = chooseWordBank(forest, imported);
+    bool advanced = false;
+    const int bankIndex = chooseWordBank(forest, imported, advanced);
     if (bankIndex < 0) {
         EndBatchDraw();
         closegraph();
@@ -601,6 +607,8 @@ int main() {
     constexpr int laneMargin = 68;
     constexpr float laneSpacing = 240.0f;
     constexpr std::size_t maxEnemies = 14;
+    const float speedScale = advanced ? 1.0f : 0.85f;
+    const auto spawnInterval = std::chrono::milliseconds(advanced ? 1650 : 2200);
     auto spawnEnemy = [&](float y) {
         if (enemies.size() >= maxEnemies) {
             return;
@@ -627,6 +635,7 @@ int main() {
         const int health = enemyHealth(rng);
         const float phase = initialStepPhase(rng);
         enemies.emplace_back(type, x, y, health, false, phase, stepRate(rng));
+        enemies.back().speed *= speedScale;
     };
 
     const WordPracticeStore practiceStore(wordBank, bankIndex);
@@ -636,7 +645,7 @@ int main() {
         MessageBoxW(GetHWnd(), L"暂时无法保存此词库的学习进度，本次仍可正常游戏。",
                     L"学习进度", MB_OK | MB_ICONWARNING);
     }
-    int wordIndex = choosePracticeWord(wordBank, practiceStats, -1, rng);
+    int wordIndex = choosePracticeWord(wordBank, practiceStats, -1, rng, advanced);
     std::wstring typedLetters;
     auto* currentPractice = &practiceStats[wordBank.words[wordIndex].english];
     bool practiceSaveFailed = false;
@@ -678,7 +687,6 @@ int main() {
     spawnEnemy(-14.0f);
     spawnEnemy(-40.0f);
 
-    constexpr auto spawnInterval = std::chrono::milliseconds(1350);
     auto lastFrame = std::chrono::steady_clock::now();
     auto lastSpawn = lastFrame;
     auto lastPlayerShot = lastFrame - std::chrono::seconds(1);
@@ -820,7 +828,7 @@ int main() {
                 }
 
                 typedLetters.clear();
-                wordIndex = choosePracticeWord(wordBank, practiceStats, wordIndex, rng);
+                wordIndex = choosePracticeWord(wordBank, practiceStats, wordIndex, rng, advanced);
                 currentPractice = &practiceStats[wordBank.words[wordIndex].english];
                 promptNeedsDisplay = true;
                 waitingForFirstKey = true;
