@@ -609,6 +609,9 @@ int main() {
     constexpr std::size_t maxEnemies = 14;
     const float speedScale = advanced ? 1.0f : 0.85f;
     const auto spawnInterval = std::chrono::milliseconds(advanced ? 1650 : 2200);
+    constexpr int enemiesPerWave = 8;
+    int waveNumber = 0;
+    int spawnedThisWave = 0;
     auto spawnEnemy = [&](float y) {
         if (enemies.size() >= maxEnemies) {
             return;
@@ -636,6 +639,7 @@ int main() {
         const float phase = initialStepPhase(rng);
         enemies.emplace_back(type, x, y, health, false, phase, stepRate(rng));
         enemies.back().speed *= speedScale;
+        ++spawnedThisWave;
     };
 
     const WordPracticeStore practiceStore(wordBank, bankIndex);
@@ -683,9 +687,14 @@ int main() {
     const float handX = playerX + playerW * 0.19f;
     const float handY = playerY + playerH * 0.63f;
 
-    spawnEnemy(12.0f);
-    spawnEnemy(-14.0f);
-    spawnEnemy(-40.0f);
+    auto startWave = [&]() {
+        ++waveNumber;
+        spawnedThisWave = 0;
+        spawnEnemy(12.0f);
+        spawnEnemy(-14.0f);
+        spawnEnemy(-40.0f);
+    };
+    startWave();
 
     auto lastFrame = std::chrono::steady_clock::now();
     auto lastSpawn = lastFrame;
@@ -710,7 +719,7 @@ int main() {
         const float seconds = (std::min)(0.05f, std::chrono::duration<float>(now - lastFrame).count());
         lastFrame = now;
 
-        if (!gameover && now - lastSpawn >= spawnInterval) {
+        if (!gameover && (spawnedThisWave < enemiesPerWave) && ((now - lastSpawn) >= spawnInterval)) {
             spawnEnemy(-50.0f);
             lastSpawn = now;
         }
@@ -753,6 +762,10 @@ int main() {
                 ),
                 enemies.end()
             );
+            if (!gameover && (spawnedThisWave == enemiesPerWave) && enemies.empty()) {
+                startWave();
+                lastSpawn = now;
+            }
         }
 
         // 触底的怪物已经移除，y 最大的怪物离底线最近。
@@ -977,6 +990,10 @@ int main() {
         // ------------------------
         // 绘制得分
         // ------------------------
+        wchar_t waveText[32];
+        swprintf_s(waveText, L"第 %d 波", waveNumber);
+        outtextxy(900, 35, waveText);
+
         TCHAR scoreText[32];
 
         _stprintf_s(
