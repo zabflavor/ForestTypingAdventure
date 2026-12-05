@@ -7,7 +7,9 @@ enum class EnemyType {
     BengBeng,
     JiJi,
     MaoMao,
-    LuoBoTou
+    LuoBoTou,
+    XiongDa,
+    XiongEr
 };
 
 class Enemy {
@@ -46,6 +48,9 @@ public:
         switch (type) {//按种类设置移动速度和步态周期
         //同类小怪设成一样的基础步态周期，是为了让它们有共同的走路节奏。比如蹦蹦以 0.40 秒一轮为基准，萝卜头以 0.65 秒一轮为基准。这样蹦蹦整体迈步更快，萝卜头整体更慢，每种小怪都有自己的特点。
         //每只蹦蹦再用自己的 stepRate 微调，实际大约是 0.37～0.43 秒一轮。所以基础周期决定这一类通常走多快，随机值决定这一只在这个范围内走多快。
+        case EnemyType::XiongDa:
+        case EnemyType::XiongEr:
+            break;
         case EnemyType::BengBeng:
             speed = 38.0f;
             stepDuration = 0.40f;
@@ -112,6 +117,9 @@ private:
         switch (type) {
         //用sin可以保证：走路的节奏会一轮一轮重复，快慢变化是平滑的。
         //步态偏移让这个距离跟着当前的动作稍微变大或变小。画出来的步伐和实际移动的节奏对上了，就更像在走路
+        case EnemyType::XiongDa:
+        case EnemyType::XiongEr:
+            return 0.0f;
         case EnemyType::BengBeng:
             return -0.14f * std::sin(phase);
         case EnemyType::JiJi:

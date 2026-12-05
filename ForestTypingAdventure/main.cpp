@@ -585,45 +585,38 @@ int chooseWordBank(IMAGE& forest, WordBankImport& imported, bool& advanced) {
     }
 }
 
-int main() {
-    // 创建游戏窗口
-    initgraph(WIDTH, HEIGHT);
-    // 加载森林背景
-    IMAGE forest;
-    loadimage(&forest,_T("assets/backgrounds/forest.png"),WIDTH,HEIGHT);
-    // 加载光头强
-    IMAGE player;
-    loadimage(&player,_T("assets/images/guangtouqiang.png"));
-    IMAGE toyBlaster;
-    loadimage(&toyBlaster, L"assets/images/toy-blaster.png");
+
+enum class GameMode { Campaign, Survival };
+enum class SessionAction { Restart, Menu, Exit };
+
+struct BossConfig {
+    EnemyType type;
+    const wchar_t* name;
+    int health;
+    float speed;
+    bool preferLongWords;
+};
+
+// 两场均沿用开局词库。熊大偏短词，熊二偏长词。
+constexpr BossConfig bosses[] = {
+    {EnemyType::XiongDa, L"熊大", 24, 16.0f, false},
+    {EnemyType::XiongEr, L"熊二", 36, 20.0f, true}
+};
+
+struct GameArt {
+    IMAGE forest, player, toyBlaster, xiongDa, xiongEr;
+    IMAGE enemyShadow{enemyShadowWidth, enemyShadowHeight};
+    std::vector<EnemyFrame> bengbeng, jiji, maomao, luobotou;
+};
+
+SessionAction playSession(GameArt& art, const WordBank& wordBank, int bankIndex,
+                          bool advanced, GameMode mode) {
     IMAGE blasterCanvas(blasterCanvasSize, blasterCanvasSize);
-    // 加载四种小怪
-    auto bengbeng = loadEnemyFrames(L"assets/images/bengbeng.png", EnemyType::BengBeng);
-    auto jiji = loadEnemyFrames(L"assets/images/jiji.png", EnemyType::JiJi);
-    auto maomao = loadEnemyFrames(L"assets/images/maomao.png", EnemyType::MaoMao);
-    auto luobotou = loadEnemyFrames(L"assets/images/luobotou.png", EnemyType::LuoBoTou);
-    IMAGE enemyShadow(enemyShadowWidth, enemyShadowHeight);
-    makeEnemyShadow(enemyShadow);
-
-    BeginBatchDraw();
-    WordBankImport imported;
-    bool advanced = false;
-    const int bankIndex = chooseWordBank(forest, imported, advanced);
-    if (bankIndex < 0) {
-        EndBatchDraw();
-        closegraph();
-        return 0;
-    }
-    std::vector<WordPair> importedViews;
-    if (bankIndex == kWordBankCount) {
-        importedViews.reserve(imported.words.size());
-        for (const ImportedWord& word : imported.words) {
-            importedViews.push_back({word.chinese.c_str(), word.english.c_str()});
-        }
-    }
-    const WordBank customBank{L"自定义词库", importedViews.data(), static_cast<int>(importedViews.size())};
-    const WordBank& wordBank = bankIndex == kWordBankCount ? customBank : kWordBanks[bankIndex];
-
+    const bool survival = (mode == GameMode::Survival);
+    const BossConfig* boss = nullptr;
+    int bossWordBonus = 2;
+    float slowFactor = 1.0f;
+    int difficultyStep = 0;
     // 创建怪物容器
     std::vector<Enemy> enemies;
     std::vector<ProjectileEffect> projectiles;
@@ -670,8 +663,10 @@ int main() {
         const int health = enemyHealth(rng);
         const float phase = initialStepPhase(rng);
         enemies.emplace_back(type, x, y, health, false, phase, stepRate(rng));
-        enemies.back().speed *= speedScale;
-        ++spawnedThisWave;
+        enemies.back().speed *= speedScale * slowFactor * (1.0f + 0.15f * difficultyStep);
+        if (!survival) {
+            ++spawnedThisWave;
+        }
     };
 
     const WordPracticeStore practiceStore(wordBank, bankIndex);
@@ -695,6 +690,8 @@ int main() {
     // ----------------------------
     bool running = true;
     bool gameover = false;
+    bool victory = false;
+    SessionAction action = SessionAction::Exit;
 
     constexpr int playerMaxLives = 10;
     int lives = playerMaxLives;
@@ -707,8 +704,8 @@ int main() {
     int playerH = 140;
 
     int playerW =
-        player.getwidth() * playerH
-        / player.getheight();
+        art.player.getwidth() * playerH
+        / art.player.getheight();
 
     int playerX =
         (WIDTH - playerW) / 2;
@@ -729,10 +726,32 @@ int main() {
     startWave();
 
     auto lastFrame = std::chrono::steady_clock::now();
+    const auto startedAt = lastFrame;
     auto lastSpawn = lastFrame;
     auto lastPlayerShot = lastFrame - std::chrono::seconds(1);
     const Aim idleAim{0.0f, -1.0f, barrelReach + 5.0f};
     Aim firedAim = idleAim;
+
+    auto nextPrompt = [&](int previousIndex) {
+        const bool preferLong = (boss != nullptr) ? boss->preferLongWords : advanced;
+        wordIndex = choosePracticeWord(wordBank, practiceStats, previousIndex, rng, preferLong);
+        currentPractice = &practiceStats[wordBank.words[wordIndex].english];
+        typedLetters.clear();
+        promptNeedsDisplay = true;
+        waitingForFirstKey = true;
+        hadMistake = false;
+    };
+    auto startBoss = [&](const BossConfig& config) {
+        boss = &config;
+        enemies.clear();
+        projectiles.clear();
+        firedAim = idleAim;
+        lastPlayerShot = std::chrono::steady_clock::now() - std::chrono::seconds(1);
+        enemies.emplace_back(config.type, WIDTH / 2.0f, 165.0f, config.health, true);
+        enemies.back().speed = config.speed;
+        nextPrompt(wordIndex);
+        flushmessage();
+    };
 
     // ============================
     // 4. 游戏主循环
@@ -742,7 +761,7 @@ int main() {
         // ------------------------
         // 绘制森林背景
         // ------------------------
-        putimage(0, 0, &forest);
+        putimage(0, 0, &art.forest);
 
         // ------------------------
         // 获取当前时间
@@ -751,7 +770,12 @@ int main() {
         const float seconds = (std::min)(0.05f, std::chrono::duration<float>(now - lastFrame).count());
         lastFrame = now;
 
-        if (!gameover && (spawnedThisWave < enemiesPerWave) && ((now - lastSpawn) >= spawnInterval)) {
+        const int elapsedSeconds = static_cast<int>(std::chrono::duration_cast<std::chrono::seconds>(now - startedAt).count());
+        if (survival) {
+            difficultyStep = (std::min)(8, elapsedSeconds / 30);
+        }
+        const auto interval = spawnInterval - std::chrono::milliseconds(120 * difficultyStep);
+        if ((boss == nullptr) && (survival || (spawnedThisWave < enemiesPerWave)) && ((now - lastSpawn) >= interval)) {
             spawnEnemy(-50.0f);
             lastSpawn = now;
         }
@@ -771,7 +795,11 @@ int main() {
                 enemy.update(seconds);
                 if (enemy.y >= bottomLine) {
 
-                    enemy.alive = false;
+                    if (enemy.isBoss()) {
+                        enemy.y = 165.0f;
+                    } else {
+                        enemy.alive = false;
+                    }
 
                     if (lives > 0) {
                         lives--;
@@ -794,7 +822,15 @@ int main() {
                 ),
                 enemies.end()
             );
-            if (!gameover && (spawnedThisWave == enemiesPerWave) && enemies.empty()) {
+            if ((boss != nullptr) && enemies.empty()) {
+                if (boss->type == EnemyType::XiongDa) {
+                    startBoss(bosses[1]);
+                    continue;
+                }
+                victory = true;
+                gameover = true;
+            }
+            if (!gameover && !survival && (boss == nullptr) && (spawnedThisWave == enemiesPerWave) && enemies.empty()) {
                 lastUpgrade = chooseWaveUpgrade();
                 if (lastUpgrade < 0) {
                     break;
@@ -809,7 +845,18 @@ int main() {
                 for (ProjectileEffect& shot : projectiles) {
                     shot.firedAt += pausedFor;
                 }
-                startWave();
+                if (lastUpgrade == 0) {
+                    bossWordBonus += 2;
+                } else if (lastUpgrade == 1) {
+                    slowFactor *= 0.8f;
+                } else {
+                    lives = (std::min)(playerMaxLives, lives + 1);
+                }
+                if (waveNumber == 2) {
+                    startBoss(bosses[0]);
+                } else {
+                    startWave();
+                }
                 lastFrame = resumedAt;
                 lastSpawn = resumedAt;
                 continue;
@@ -872,7 +919,7 @@ int main() {
                 projectiles.emplace_back(static_cast<float>(muzzle.x), static_cast<float>(muzzle.y),
                                          target->x, target->y, now);
                 lastPlayerShot = now;
-                const int bonusDamage = wordComplete && target->isBoss() ? 2 : 0;
+                const int bonusDamage = (wordComplete && target->isBoss()) ? bossWordBonus : 0;
                 target->takeDamage(1 + bonusDamage);
                 if (!target->alive) {
                     if (!target->isBoss()) {
@@ -888,12 +935,14 @@ int main() {
                     practiceChanged = true;
                 }
 
-                typedLetters.clear();
-                wordIndex = choosePracticeWord(wordBank, practiceStats, wordIndex, rng, advanced);
-                currentPractice = &practiceStats[wordBank.words[wordIndex].english];
+                if ((boss == nullptr) || (target != nullptr)) {
+                    nextPrompt(wordIndex);
+                }
+            }
+            if ((boss != nullptr) && (target == nullptr)) {
+                // 本阶段最后一击后停止消费按键，下一阶段重新显示题目。
                 promptNeedsDisplay = true;
-                waitingForFirstKey = true;
-                hadMistake = false;
+                break;
             }
         }
 
@@ -907,19 +956,39 @@ int main() {
                 continue;
             }
 
+            if (enemy.isBoss()) {
+                IMAGE& sprite = (enemy.type == EnemyType::XiongDa) ? art.xiongDa : art.xiongEr;
+                const int x = static_cast<int>(enemy.x);
+                const int y = static_cast<int>(enemy.y);
+                const int height = 124;
+                const int width = height * sprite.getwidth() / (std::max)(1, sprite.getheight());
+                drawTransparentPNG(x - width / 2, y - height / 2, &sprite, width, height);
+                const std::wstring label = std::wstring(boss->name) + L"  " + std::to_wstring(enemy.hp)
+                    + L" / " + std::to_wstring(boss->health);
+                settextstyle(20, 0, L"Microsoft YaHei");
+                setbkmode(TRANSPARENT);
+                settextcolor(WHITE);
+                outtextxy(x - 80, y - 99, label.c_str());
+                setfillcolor(RGB(70, 48, 38));
+                solidrectangle(x - 80, y - 72, x + 80, y - 64);
+                setfillcolor(RGB(208, 69, 54));
+                solidrectangle(x - 80, y - 72, x - 80 + 160 * enemy.hp / boss->health, y - 64);
+                continue;
+            }
+
             std::vector<EnemyFrame>* frames = nullptr;
             switch (enemy.type) {
             case EnemyType::BengBeng:
-                frames = &bengbeng;
+                frames = &art.bengbeng;
                 break;
             case EnemyType::JiJi:
-                frames = &jiji;
+                frames = &art.jiji;
                 break;
             case EnemyType::MaoMao:
-                frames = &maomao;
+                frames = &art.maomao;
                 break;
             case EnemyType::LuoBoTou:
-                frames = &luobotou;
+                frames = &art.luobotou;
                 break;
             }
 
@@ -935,7 +1004,7 @@ int main() {
             const int left = centerX + frame.offset - width / 2;
             const int top = groundY - frame.footRow - frame.lift;
             drawTransparentPNG(centerX - enemyShadowWidth / 2, groundY - enemyShadowHeight / 2,
-                               &enemyShadow, enemyShadowWidth, enemyShadowHeight);
+                               &art.enemyShadow, enemyShadowWidth, enemyShadowHeight);
             drawTransparentPNG(left, top, &frame.image, width, height);
 
             if (&enemy == target) {
@@ -951,8 +1020,8 @@ int main() {
         const Aim currentAim = target != nullptr ? aimAt(target->x - handX, target->y - handY) : idleAim;
         const Aim visibleAim = shotAge < recoilTime ? firedAim : currentAim;
         const BlasterPose pose = blasterPose(handX, handY, visibleAim, shotAge);
-        drawTransparentPNG(playerX + pose.bodyX, playerY + pose.bodyY, &player, playerW, playerH);
-        drawBlasterSprite(pose, toyBlaster, blasterCanvas);
+        drawTransparentPNG(playerX + pose.bodyX, playerY + pose.bodyY, &art.player, playerW, playerH);
+        drawBlasterSprite(pose, art.toyBlaster, blasterCanvas);
         drawMuzzleFlash(pose, shotAge);
 
         projectiles.erase(
@@ -1039,9 +1108,18 @@ int main() {
         // 绘制得分
         // ------------------------
         wchar_t waveText[32];
-        swprintf_s(waveText, L"第 %d 波", waveNumber);
+        if (survival) {
+            swprintf_s(waveText, L"生存 %d 秒", elapsedSeconds);
+        } else if (boss != nullptr) {
+            swprintf_s(waveText, L"首领：%ls", boss->name);
+        } else {
+            swprintf_s(waveText, L"第 %d 波", waveNumber);
+        }
         outtextxy(900, 35, waveText);
-        if (lastUpgrade >= 0) {
+        if (survival) {
+            const std::wstring level = L"生存难度：" + std::to_wstring(difficultyStep + 1);
+            outtextxy(900, 64, level.c_str());
+        } else if (lastUpgrade >= 0) {
             const std::wstring choice = std::wstring(L"上次选择：") + upgradeNames[lastUpgrade];
             outtextxy(900, 64, choice.c_str());
         }
@@ -1066,20 +1144,31 @@ int main() {
         // 刷新游戏画面
         // ------------------------
         if (gameover) {
-
-            setbkmode(TRANSPARENT);
-            settextcolor(RGB(255, 70, 70));
-            settextstyle(80, 0, _T("Arial"));
-
-            const TCHAR* message = _T("GAME OVER");
-
-            int textW = textwidth(message);
-
-            outtextxy(
-                (WIDTH - textW) / 2,
-                280,
-                message
-            );
+            setfillcolor(RGB(24, 40, 30));
+            solidrectangle(360, 225, 920, 490);
+            settextstyle(36, 0, L"Microsoft YaHei");
+            const wchar_t* result = survival ? L"生存结束" : (victory ? L"通关胜利" : L"通关失败");
+            outtextxy(420, 260, result);
+            settextstyle(24, 0, L"Microsoft YaHei");
+            std::wstring summary = L"最终得分：" + std::to_wstring(score);
+            if (survival) {
+                summary += L"    存活时间：" + std::to_wstring(elapsedSeconds) + L" 秒";
+            }
+            outtextxy(420, 345, summary.c_str());
+            outtextxy(420, 420, L"R 重新开始    M 返回菜单    Esc 退出");
+            flushmessage();
+            FlushBatchDraw();
+            int key = waitForMenuKey();
+            while ((key != 'R') && (key != 'M') && (key != VK_ESCAPE)) {
+                key = waitForMenuKey();
+            }
+            if (key == 'R') {
+                action = SessionAction::Restart;
+            } else if (key == 'M') {
+                action = SessionAction::Menu;
+            }
+            flushmessage();
+            break;
         }
         FlushBatchDraw();
         if (promptNeedsDisplay && !gameover) {
@@ -1104,15 +1193,72 @@ int main() {
     // ============================
     // 5. 结束游戏
     // ============================
-    EndBatchDraw();
 
     if (practiceSaveFailed && !practiceStore.save(practiceStats)) {
         MessageBoxW(GetHWnd(), L"学习进度保存失败。",
                     L"学习进度", MB_OK | MB_ICONWARNING);
     }
-    closegraph();
-
-    return 0;
+    return action;
 }
 
+int main() {
+    initgraph(WIDTH, HEIGHT);
+    GameArt art;
+    // 加载森林背景
+    loadimage(&art.forest,_T("assets/backgrounds/forest.png"),WIDTH,HEIGHT);
+    // 加载光头强
+    loadimage(&art.player,_T("assets/images/guangtouqiang.png"));
+    loadimage(&art.toyBlaster, L"assets/images/toy-blaster.png");
+    // 加载四种小怪
+    art.bengbeng = loadEnemyFrames(L"assets/images/bengbeng.png", EnemyType::BengBeng);
+    art.jiji = loadEnemyFrames(L"assets/images/jiji.png", EnemyType::JiJi);
+    art.maomao = loadEnemyFrames(L"assets/images/maomao.png", EnemyType::MaoMao);
+    art.luobotou = loadEnemyFrames(L"assets/images/luobotou.png", EnemyType::LuoBoTou);
+    makeEnemyShadow(art.enemyShadow);
 
+    loadimage(&art.xiongDa, L"assets/images/xiongda.png");
+    loadimage(&art.xiongEr, L"assets/images/xionger.png");
+    BeginBatchDraw();
+    SessionAction action = SessionAction::Menu;
+    while (action == SessionAction::Menu) {
+        putimage(0, 0, &art.forest);
+        setfillcolor(RGB(24, 40, 30));
+        solidrectangle(375, 235, 905, 465);
+        setbkmode(TRANSPARENT);
+        settextcolor(WHITE);
+        settextstyle(32, 0, L"Microsoft YaHei");
+        outtextxy(425, 275, L"选择玩法");
+        settextstyle(24, 0, L"Microsoft YaHei");
+        outtextxy(425, 365, L"1 通关挑战    2 无尽生存    Esc 退出");
+        FlushBatchDraw();
+        int key = waitForMenuKey();
+        while ((key != '1') && (key != '2') && (key != VK_NUMPAD1) && (key != VK_NUMPAD2) && (key != VK_ESCAPE)) {
+            key = waitForMenuKey();
+        }
+        if (key == VK_ESCAPE) {
+            break;
+        }
+        const GameMode mode = ((key == '2') || (key == VK_NUMPAD2)) ? GameMode::Survival : GameMode::Campaign;
+        WordBankImport imported;
+        bool advanced = false;
+        const int bankIndex = chooseWordBank(art.forest, imported, advanced);
+        if (bankIndex < 0) {
+            break;
+        }
+        std::vector<WordPair> importedViews;
+        if (bankIndex == kWordBankCount) {
+            importedViews.reserve(imported.words.size());
+            for (const ImportedWord& word : imported.words) {
+                importedViews.push_back({word.chinese.c_str(), word.english.c_str()});
+            }
+        }
+        const WordBank customBank{L"自定义词库", importedViews.data(), static_cast<int>(importedViews.size())};
+        const WordBank& wordBank = bankIndex == kWordBankCount ? customBank : kWordBanks[bankIndex];
+        do {
+            action = playSession(art, wordBank, bankIndex, advanced, mode);
+        } while (action == SessionAction::Restart);
+    }
+    EndBatchDraw();
+    closegraph();
+    return 0;
+}
