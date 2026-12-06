@@ -1,3 +1,5 @@
+// Set the SDK target before EasyX can select a Windows version too old for WRL.
+#include <sdkddkver.h>
 #include <graphics.h>
 #include <windows.h>
 #include <commdlg.h>
