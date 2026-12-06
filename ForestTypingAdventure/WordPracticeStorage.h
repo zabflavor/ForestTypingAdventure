@@ -130,6 +130,17 @@ public:
     WordPracticeStore(const WordPracticeStore&) = delete;
     WordPracticeStore& operator=(const WordPracticeStore&) = delete;
 
+    std::wstring historyPath(bool listening) const {
+        if (path_.empty()) {
+            return {};
+        }
+        return path_ + (listening ? L".listening-history.tsv" : L".chinese-history.tsv");
+    }
+
+    bool holdsBankLock() const {
+        return (lock_ != INVALID_HANDLE_VALUE);
+    }
+
     bool load(WordPracticeRecords& records) const {
         writable_ = false;
         if (path_.empty()) {

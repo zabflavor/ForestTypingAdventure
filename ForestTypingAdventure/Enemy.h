@@ -24,6 +24,7 @@ public:
 
     int hp;
     bool alive;
+    bool shielded = false;
 
     Enemy(
         EnemyType t,
@@ -78,16 +79,18 @@ public:
         return boss;//只读怪物的状态，问怪物是不是boss
     }
 
-    void takeDamage(int damage) {
-        if (damage > 0 && alive) {
-            if (damage >= hp) {
-                hp = 0;
-            } 
-            else {
-                hp = hp - damage;
-            }
-            alive = (hp > 0);
+    // 只有这次命中使敌人死亡时返回 true，供主循环计一次分。
+    bool takeDamage(int damage) {
+        if ((damage <= 0) || !alive) {
+            return false;
         }
+        if (shielded) {
+            shielded = false;
+            return false;
+        }
+        hp = (damage >= hp) ? 0 : (hp - damage);
+        alive = (hp > 0);
+        return !alive;
     }
     //每帧更新移动和动作（算小怪现在走到哪里）
     void update(float seconds) {//seconds 是上一帧到这一帧经过的时间
