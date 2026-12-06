@@ -14,8 +14,9 @@
 #include "Enemy.h"
 #include "WordBank.h"
 #include "WordBankImport.h"
+#include "EnglishSpeech.h"
 #include "WordPractice.h"
-#include "WordPracticeStorage.h"
+#include "ReportView.h"
 #pragma comment(lib, "Msimg32.lib")
 #pragma comment(lib, "Comdlg32.lib")
 // 游戏窗口大小
@@ -117,6 +118,9 @@ void drawMuzzleFlash(const BlasterPose& pose, float shotAge) {
     }
 }
 
+constexpr int burstThreshold = 3;
+constexpr float explosionRadius = 145.0f;
+
 struct ProjectileEffect {
     ProjectileEffect(float x, float y, float targetX, float targetY,
                      std::chrono::steady_clock::time_point firedAt)
@@ -133,9 +137,14 @@ struct ProjectileEffect {
     float directionX;
     float directionY;
     float flightTime;
+    bool burst = false;
+    bool explosion = false;
 };
 
 void drawProjectile(const ProjectileEffect& shot, float age) {
+    if (age < 0.0f) {
+        return; // 连发的第二颗子弹稍晚离开枪口。
+    }
     auto point = [&shot](float along, float across) -> POINT {
         return {
             std::lround(shot.startX + shot.directionX * along - shot.directionY * across),
@@ -144,6 +153,14 @@ void drawProjectile(const ProjectileEffect& shot, float age) {
     };
 
     if (age >= shot.flightTime) {
+        if (shot.explosion) {
+            const POINT impact = point(shot.distance, 0.0f);
+            const float progress = (age - shot.flightTime) / projectileImpactTime;
+            const int radius = static_cast<int>(explosionRadius * progress);
+            setlinecolor(RGB(255, 145, 36));
+            circle(impact.x, impact.y, radius);
+            circle(impact.x, impact.y, radius / 2);
+        }
         const float spread = 4.0f + 9.0f * (age - shot.flightTime) / projectileImpactTime;
         setlinecolor(RGB(255, 207, 72));
         for (int side : {-1, 1}) {
@@ -177,7 +194,7 @@ void drawProjectile(const ProjectileEffect& shot, float age) {
     const float rear = -(std::min)(13.0f, headDistance);
     POINT bullet[] = {atHead(rear, -3.5f), atHead(0.0f, -3.5f), atHead(7.0f, 0.0f),
                       atHead(0.0f, 3.5f), atHead(rear, 3.5f)};
-    setfillcolor(RGB(255, 210, 72));
+    setfillcolor(shot.burst ? RGB(68, 207, 255) : RGB(255, 210, 72));
     solidpolygon(bullet, 5);
     const float shineRear = -(std::min)(10.0f, headDistance);
     POINT shine[] = {atHead(shineRear, -1.5f), atHead(0.0f, -1.5f), atHead(7.0f, 0.0f),
@@ -446,7 +463,7 @@ int chooseWaveUpgrade() {
     }
 }
 
-void drawWordBankMenu(IMAGE& forest, const WordBankImport& imported, bool advanced) {
+void drawWordBankMenu(IMAGE& forest, const WordBankImport& imported, bool advanced, bool listening) {
     putimage(0, 0, &forest);
     const int panelLeft = (WIDTH - 680) / 2;
     setfillcolor(RGB(24, 40, 30));
@@ -457,6 +474,9 @@ void drawWordBankMenu(IMAGE& forest, const WordBankImport& imported, bool advanc
     const wchar_t* title = L"选择词库";
     outtextxy((WIDTH - textwidth(title)) / 2, 154, title);
 
+    settextstyle(18, 0, L"Microsoft YaHei");
+    const wchar_t* promptMode = listening ? L"提示：听英语拼写（V 切换）" : L"提示：看中文拼写（V 切换）";
+    outtextxy((WIDTH - textwidth(promptMode)) / 2, 202, promptMode);
     settextstyle(26, 0, L"Microsoft YaHei");
     setfillcolor(RGB(53, 80, 54));
     for (int i = 0; i < kWordBankCount; ++i) {
@@ -554,12 +574,23 @@ void showWordBankImportResult(IMAGE& forest, const WordBankImport& result) {
     }
 }
 
-int chooseWordBank(IMAGE& forest, WordBankImport& imported, bool& advanced) {
+int chooseWordBank(IMAGE& forest, WordBankImport& imported, bool& advanced,
+                   bool& listening, EnglishSpeech& speech, bool historyOnly) {
     for (;;) {
-        drawWordBankMenu(forest, imported, advanced);
+        drawWordBankMenu(forest, imported, advanced, listening);
         const int key = waitForMenuKey();
         if (key == VK_ESCAPE) {
             return -1;
+        }
+        if (key == 'V') {
+            if (listening) {
+                listening = false;
+            } else if (historyOnly || speech.open()) {
+                listening = true;
+            } else {
+                MessageBoxW(GetHWnd(), L"找不到可用的 Windows 英语语音。可安装英语语音包后重试，或继续看中文拼写。",
+                            L"英语朗读", MB_OK | MB_ICONWARNING);
+            }
         }
         if (key == VK_TAB) {
             advanced = !advanced;
@@ -610,7 +641,7 @@ struct GameArt {
 };
 
 SessionAction playSession(GameArt& art, const WordBank& wordBank, int bankIndex,
-                          bool advanced, GameMode mode) {
+                          bool advanced, GameMode mode, bool listening, EnglishSpeech& speech) {
     IMAGE blasterCanvas(blasterCanvasSize, blasterCanvasSize);
     const bool survival = (mode == GameMode::Survival);
     const BossConfig* boss = nullptr;
@@ -670,6 +701,7 @@ SessionAction playSession(GameArt& art, const WordBank& wordBank, int bankIndex,
     };
 
     const WordPracticeStore practiceStore(wordBank, bankIndex);
+    SessionReport report;
     WordPracticeRecords practiceStats;
     const bool practiceCanSave = practiceStore.load(practiceStats);
     if (!practiceCanSave) {
@@ -682,6 +714,11 @@ SessionAction playSession(GameArt& art, const WordBank& wordBank, int bankIndex,
     bool practiceSaveFailed = false;
     std::chrono::steady_clock::time_point promptShownAt{};
     bool promptNeedsDisplay = true;
+    bool speaking = false;
+    bool speechFailed = false;
+    std::chrono::steady_clock::time_point speechStartedAt{};
+    std::chrono::steady_clock::time_point revealUntil{};
+    std::wstring completedGloss;
     bool waitingForFirstKey = true;
     bool hadMistake = false;
 
@@ -695,7 +732,6 @@ SessionAction playSession(GameArt& art, const WordBank& wordBank, int bankIndex,
 
     constexpr int playerMaxLives = 10;
     int lives = playerMaxLives;
-    constexpr int pointsPerDefeat = 1;
     int score = 0;
 
     // ----------------------------
@@ -742,6 +778,10 @@ SessionAction playSession(GameArt& art, const WordBank& wordBank, int bankIndex,
         hadMistake = false;
     };
     auto startBoss = [&](const BossConfig& config) {
+        if (speaking) {
+            speech.stop();
+            speaking = false;
+        }
         boss = &config;
         enemies.clear();
         projectiles.clear();
@@ -822,7 +862,7 @@ SessionAction playSession(GameArt& art, const WordBank& wordBank, int bankIndex,
                 ),
                 enemies.end()
             );
-            if ((boss != nullptr) && enemies.empty()) {
+            if ((boss != nullptr) && enemies.empty() && (now >= revealUntil)) {
                 if (boss->type == EnemyType::XiongDa) {
                     startBoss(bosses[1]);
                     continue;
@@ -830,7 +870,8 @@ SessionAction playSession(GameArt& art, const WordBank& wordBank, int bankIndex,
                 victory = true;
                 gameover = true;
             }
-            if (!gameover && !survival && (boss == nullptr) && (spawnedThisWave == enemiesPerWave) && enemies.empty()) {
+            if (!gameover && !survival && (boss == nullptr) && (spawnedThisWave == enemiesPerWave) &&
+                enemies.empty() && (now >= revealUntil)) {
                 lastUpgrade = chooseWaveUpgrade();
                 if (lastUpgrade < 0) {
                     break;
@@ -838,7 +879,7 @@ SessionAction playSession(GameArt& art, const WordBank& wordBank, int bankIndex,
                 flushmessage();
                 const auto resumedAt = std::chrono::steady_clock::now();
                 const auto pausedFor = resumedAt - now;
-                if (waitingForFirstKey && !promptNeedsDisplay) {
+                if (waitingForFirstKey && !promptNeedsDisplay && !speaking) {
                     promptShownAt += pausedFor;
                 }
                 lastPlayerShot += pausedFor;
@@ -880,14 +921,26 @@ SessionAction playSession(GameArt& art, const WordBank& wordBank, int bankIndex,
         // Drain all events so mouse movement cannot fill the EasyX queue.
         // 等新题显示后再接收字母，避免把切题时的积压输入算进新题。
         while (peekmessage(&message)) {
-            if (gameover || promptNeedsDisplay || message.message != WM_KEYDOWN || message.prevdown ||
-                message.vkcode < 'A' || message.vkcode > 'Z') {
+            if (gameover || promptNeedsDisplay || speaking || (message.message != WM_KEYDOWN) || message.prevdown) {
+                continue;
+            }
+            if (listening && (message.vkcode == VK_SPACE)) {
+                speechStartedAt = std::chrono::steady_clock::now();
+                speaking = speech.speak(wordBank.words[wordIndex].english);
+                speechFailed = !speaking;
+                if (speechFailed) {
+                    break;
+                }
+                continue;
+            }
+            if (message.vkcode < 'A' || message.vkcode > 'Z') {
                 continue;
             }
 
             if (waitingForFirstKey) {
+                const auto elapsed = std::chrono::steady_clock::now() - promptShownAt;
+                report.recordReaction(wordBank.words[wordIndex].english, std::chrono::duration<double>(elapsed).count());
                 if (currentPractice->firstKeyCount < INT_MAX) {
-                    const auto elapsed = std::chrono::steady_clock::now() - promptShownAt;
                     const auto remaining = (std::chrono::steady_clock::duration::max)() - currentPractice->firstKeyTotal;
                     currentPractice->firstKeyTotal += (std::min)(elapsed, remaining);
                     ++currentPractice->firstKeyCount;
@@ -902,9 +955,13 @@ SessionAction playSession(GameArt& art, const WordBank& wordBank, int bankIndex,
             const WordPair& word = wordBank.words[wordIndex];
             const int position = static_cast<int>(typedLetters.size()) + 1;
             if (!typeLetter(word, typedLetters, base + (message.vkcode - 'A'))) {
+                report.recordMistake(word.english, position);
                 if (currentPractice->mistakeCount < INT_MAX) {
                     ++currentPractice->mistakeCount;
                     ++currentPractice->mistakesByPosition[position];
+                }
+                if ((target != nullptr) && !target->isBoss()) {
+                    target->shielded = true;
                 }
                 currentPractice->perfectStreak = 0;
                 hadMistake = true;
@@ -912,24 +969,48 @@ SessionAction playSession(GameArt& art, const WordBank& wordBank, int bankIndex,
                 continue;
             }
 
+            ++report.totals.correct;
             const bool wordComplete = word.english[typedLetters.size()] == L'\0';
             if (target != nullptr) {
                 firedAim = aimAt(target->x - handX, target->y - handY);
                 const POINT muzzle = blasterPose(handX, handY, firedAim, 0.0f).muzzle();
-                projectiles.emplace_back(static_cast<float>(muzzle.x), static_cast<float>(muzzle.y),
-                                         target->x, target->y, now);
-                lastPlayerShot = now;
-                const int bonusDamage = (wordComplete && target->isBoss()) ? bossWordBonus : 0;
-                target->takeDamage(1 + bonusDamage);
-                if (!target->alive) {
-                    if (!target->isBoss()) {
-                        score += pointsPerDefeat;
+                const float hitX = target->x;
+                const float hitY = target->y;
+                const bool burst = ((typedLetters.size() % burstThreshold) == 0);
+                const bool perfect = (wordComplete && !hadMistake);
+                const int shotCount = burst ? 2 : 1;
+                for (int i = 0; i < shotCount; ++i) {
+                    const auto firedAt = now + std::chrono::milliseconds(90 * i);
+                    projectiles.emplace_back(static_cast<float>(muzzle.x), static_cast<float>(muzzle.y),
+                                             hitX, hitY, firedAt);
+                    projectiles.back().burst = burst;
+                    projectiles.back().explosion = (perfect && (i == 0));
+                    const int bonus = ((i == 0) && wordComplete && target->isBoss()) ? bossWordBonus : 0;
+                    if (target->takeDamage(1 + bonus) && !target->isBoss()) {
+                        ++score;
                     }
+                }
+                lastPlayerShot = now;
+                if (perfect) {
+                    for (Enemy& enemy : enemies) {
+                        if (enemy.alive && (std::hypot(enemy.x - hitX, enemy.y - hitY) <= explosionRadius)) {
+                            if (enemy.takeDamage(2) && !enemy.isBoss()) {
+                                ++score;
+                            }
+                        }
+                    }
+                }
+                if (!target->alive) {
                     target = selectTarget();
                 }
             }
 
             if (wordComplete) {
+                ++report.totals.completed;
+                if (listening) {
+                    completedGloss = std::wstring(word.english) + L" · " + word.chinese;
+                    revealUntil = now + std::chrono::milliseconds(900);
+                }
                 if (!hadMistake && currentPractice->perfectStreak < INT_MAX) {
                     ++currentPractice->perfectStreak;
                     practiceChanged = true;
@@ -950,6 +1031,16 @@ SessionAction playSession(GameArt& art, const WordBank& wordBank, int bankIndex,
             practiceSaveFailed = !practiceStore.save(practiceStats);
         }
 
+        if (speaking) {
+            // 先丢弃播放期间的按键，再在语音完成的这一帧开放作答。
+            const HRESULT state = speech.status();
+            if (state == S_OK) {
+                speaking = false;
+                promptShownAt += std::chrono::steady_clock::now() - speechStartedAt;
+            } else if (FAILED(state)) {
+                speechFailed = true;
+            }
+        }
         const COLORREF targetColor = RGB(255, 220, 90);
         for (const Enemy& enemy : enemies) {
             if (!enemy.alive) {
@@ -1007,6 +1098,10 @@ SessionAction playSession(GameArt& art, const WordBank& wordBank, int bankIndex,
                                &art.enemyShadow, enemyShadowWidth, enemyShadowHeight);
             drawTransparentPNG(left, top, &frame.image, width, height);
 
+            if (enemy.shielded) {
+                setlinecolor(RGB(94, 214, 255));
+                circle(centerX, static_cast<int>(enemy.y), enemySpriteHeight / 2 + 6);
+            }
             if (&enemy == target) {
                 setlinecolor(targetColor);
                 rectangle(left - 3, top - 3, left + width + 3, top + height + 3);
@@ -1043,7 +1138,12 @@ SessionAction playSession(GameArt& art, const WordBank& wordBank, int bankIndex,
             settextcolor(WHITE);
             const WordPair& word = wordBank.words[wordIndex];
             RECT hint{40, HEIGHT - 84, 314, HEIGHT - 59};
-            drawtext(word.chinese, &hint, DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+            const bool revealing = listening && (now < revealUntil);
+            const wchar_t* hintText = word.chinese;
+            if (listening) {
+                hintText = revealing ? completedGloss.c_str() : ((speaking || promptNeedsDisplay) ? L"正在朗读…" : L"听音拼写　空格重听");
+            }
+            drawtext(hintText, &hint, DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
 
             std::wstring progress;
             constexpr int visibleSlots = 10;
@@ -1066,7 +1166,9 @@ SessionAction playSession(GameArt& art, const WordBank& wordBank, int bankIndex,
 
             settextstyle(start > 0 || moreSlots ? 20 : 24, 0, L"Consolas");
             settextcolor(targetColor);
-            outtextxy(40, HEIGHT - 55, progress.c_str());
+            if (!revealing) {
+                outtextxy(40, HEIGHT - 55, progress.c_str());
+            }
         }
 
         // ------------------------
@@ -1144,24 +1246,13 @@ SessionAction playSession(GameArt& art, const WordBank& wordBank, int bankIndex,
         // 刷新游戏画面
         // ------------------------
         if (gameover) {
-            setfillcolor(RGB(24, 40, 30));
-            solidrectangle(360, 225, 920, 490);
-            settextstyle(36, 0, L"Microsoft YaHei");
+            speech.stop();
             const wchar_t* result = survival ? L"生存结束" : (victory ? L"通关胜利" : L"通关失败");
-            outtextxy(420, 260, result);
-            settextstyle(24, 0, L"Microsoft YaHei");
             std::wstring summary = L"最终得分：" + std::to_wstring(score);
             if (survival) {
                 summary += L"    存活时间：" + std::to_wstring(elapsedSeconds) + L" 秒";
             }
-            outtextxy(420, 345, summary.c_str());
-            outtextxy(420, 420, L"R 重新开始    M 返回菜单    Esc 退出");
-            flushmessage();
-            FlushBatchDraw();
-            int key = waitForMenuKey();
-            while ((key != 'R') && (key != 'M') && (key != VK_ESCAPE)) {
-                key = waitForMenuKey();
-            }
+            const int key = showSessionResult(result, summary, report, practiceStore, wordBank, listening);
             if (key == 'R') {
                 action = SessionAction::Restart;
             } else if (key == 'M') {
@@ -1171,9 +1262,20 @@ SessionAction playSession(GameArt& art, const WordBank& wordBank, int bankIndex,
             break;
         }
         FlushBatchDraw();
-        if (promptNeedsDisplay && !gameover) {
+        if (!speaking && !speechFailed && promptNeedsDisplay && !gameover && (now >= revealUntil) && ((boss == nullptr) || (target != nullptr))) {
             promptShownAt = std::chrono::steady_clock::now();
             promptNeedsDisplay = false;
+            if (listening) {
+                speechStartedAt = promptShownAt;
+                speaking = speech.speak(wordBank.words[wordIndex].english);
+                speechFailed = !speaking;
+            }
+        }
+        if (speechFailed) {
+            MessageBoxW(GetHWnd(), L"英语播放失败，请检查语音包和声音输出。返回菜单后可选择看中文拼写。",
+                        L"英语朗读", MB_OK | MB_ICONWARNING);
+            action = SessionAction::Menu;
+            break;
         }
 
         // ------------------------
@@ -1194,6 +1296,7 @@ SessionAction playSession(GameArt& art, const WordBank& wordBank, int bankIndex,
     // 5. 结束游戏
     // ============================
 
+    speech.stop();
     if (practiceSaveFailed && !practiceStore.save(practiceStats)) {
         MessageBoxW(GetHWnd(), L"学习进度保存失败。",
                     L"学习进度", MB_OK | MB_ICONWARNING);
@@ -1218,7 +1321,17 @@ int main() {
 
     loadimage(&art.xiongDa, L"assets/images/xiongda.png");
     loadimage(&art.xiongEr, L"assets/images/xionger.png");
+    if ((art.player.getheight() <= 0) || (art.forest.getwidth() <= 0) ||
+        (art.toyBlaster.getwidth() <= 0) || (art.xiongDa.getwidth() <= 0) ||
+        (art.xiongEr.getwidth() <= 0) || art.bengbeng.empty() || art.jiji.empty() ||
+        art.maomao.empty() || art.luobotou.empty()) {
+        MessageBoxW(GetHWnd(), L"游戏素材加载失败，请在包含完整 assets 文件夹的目录中启动。",
+                    L"启动失败", MB_OK | MB_ICONWARNING);
+        closegraph();
+        return 1;
+    }
     BeginBatchDraw();
+    EnglishSpeech speech;
     SessionAction action = SessionAction::Menu;
     while (action == SessionAction::Menu) {
         putimage(0, 0, &art.forest);
@@ -1229,10 +1342,11 @@ int main() {
         settextstyle(32, 0, L"Microsoft YaHei");
         outtextxy(425, 275, L"选择玩法");
         settextstyle(24, 0, L"Microsoft YaHei");
-        outtextxy(425, 365, L"1 通关挑战    2 无尽生存    Esc 退出");
+        outtextxy(425, 350, L"1 通关挑战    2 无尽生存    Esc 退出");
+        outtextxy(425, 400, L"H 历史成绩（选择词库与提示模式）");
         FlushBatchDraw();
         int key = waitForMenuKey();
-        while ((key != '1') && (key != '2') && (key != VK_NUMPAD1) && (key != VK_NUMPAD2) && (key != VK_ESCAPE)) {
+        while ((key != '1') && (key != '2') && (key != VK_NUMPAD1) && (key != VK_NUMPAD2) && (key != 'H') && (key != VK_ESCAPE)) {
             key = waitForMenuKey();
         }
         if (key == VK_ESCAPE) {
@@ -1241,7 +1355,8 @@ int main() {
         const GameMode mode = ((key == '2') || (key == VK_NUMPAD2)) ? GameMode::Survival : GameMode::Campaign;
         WordBankImport imported;
         bool advanced = false;
-        const int bankIndex = chooseWordBank(art.forest, imported, advanced);
+        bool listening = false;
+        const int bankIndex = chooseWordBank(art.forest, imported, advanced, listening, speech, (key == 'H'));
         if (bankIndex < 0) {
             break;
         }
@@ -1254,8 +1369,13 @@ int main() {
         }
         const WordBank customBank{L"自定义词库", importedViews.data(), static_cast<int>(importedViews.size())};
         const WordBank& wordBank = bankIndex == kWordBankCount ? customBank : kWordBanks[bankIndex];
+        if (key == 'H') {
+            const WordPracticeStore store(wordBank, bankIndex);
+            showSessionHistory(store, wordBank, listening);
+            continue;
+        }
         do {
-            action = playSession(art, wordBank, bankIndex, advanced, mode);
+            action = playSession(art, wordBank, bankIndex, advanced, mode, listening, speech);
         } while (action == SessionAction::Restart);
     }
     EndBatchDraw();
