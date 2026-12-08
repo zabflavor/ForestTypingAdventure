@@ -272,6 +272,8 @@ void drawBlasterSprite(const BlasterPose& pose, IMAGE& sprite, IMAGE& canvas) {
 }
 
 constexpr int enemySpriteHeight = 80;
+constexpr int bossSpriteHeight = 124;
+constexpr int bossFrameCount = 24;
 constexpr int enemyShadowWidth = 44;
 constexpr int enemyShadowHeight = 12;
 
@@ -303,6 +305,7 @@ struct EnemyPose {
     double offset = 0.0;
     double widthScale = 1.0;
     double heightScale = 1.0;
+    double hipShift = 0.0;
 };
 
 double stepBeat(double phase, double peak, double halfWidth) {
@@ -314,6 +317,15 @@ EnemyPose enemyPose(EnemyType type, double phase) {
     const double side = std::sin(phase * fullTurn);
 
     switch (type) {
+    case EnemyType::XiongDa:
+        // 熊大慢慢换重心，肩膀和腰向相反方向摆。
+        return {8.0 * side, 0.0, 2.0 * side, 1.0, 1.0, -14.0 * std::sin((phase * fullTurn) - 0.45)};
+    case EnemyType::XiongEr: {
+        // 熊二左右扭时顺势屈膝，一轮里弹两下。
+        const double dip = side * side;
+        return {6.0 * side, 2.0 * (1.0 - dip), 3.0 * side,
+                1.0 + (0.05 * dip), 1.0 - (0.07 * dip), -18.0 * std::sin((phase * fullTurn) - 0.65)};
+    }
     case EnemyType::BengBeng: {
         const double hop = stepBeat(phase, 0.50, 0.26);
         const double crouch = stepBeat(phase, 0.17, 0.13) + stepBeat(phase, 0.78, 0.12);
@@ -352,21 +364,24 @@ std::vector<EnemyFrame> loadEnemyFrames(const wchar_t* path, EnemyType type) {
         return {};
     }
 
-    const double spriteWidth = sourceWidth * static_cast<double>(enemySpriteHeight) / sourceHeight;
+    const bool isBear = ((type == EnemyType::XiongDa) || (type == EnemyType::XiongEr));
+    const int spriteHeight = isBear ? bossSpriteHeight : enemySpriteHeight;
+    const int frameCount = isBear ? bossFrameCount : Enemy::walkFrameCount;
+    const double spriteWidth = sourceWidth * static_cast<double>(spriteHeight) / sourceHeight;
     const DWORD* source = GetImageBuffer(&sprite);
     std::vector<EnemyFrame> frames;
-    frames.reserve(Enemy::walkFrameCount);
+    frames.reserve(frameCount);
 
     constexpr double pi = 3.141592653589793;
-    for (int i = 0; i < Enemy::walkFrameCount; ++i) {
-        const double phase = static_cast<double>(i) / Enemy::walkFrameCount;
+    for (int i = 0; i < frameCount; ++i) {
+        const double phase = static_cast<double>(i) / frameCount;
         const EnemyPose pose = enemyPose(type, phase);
         const double radians = pose.tilt * pi / 180.0;
         const double cosine = std::cos(radians);
         const double sine = std::sin(radians);
         const double poseWidth = spriteWidth * pose.widthScale;
-        const double poseHeight = enemySpriteHeight * pose.heightScale;
-        const int width = static_cast<int>(std::ceil(poseWidth * cosine + poseHeight * std::abs(sine)));
+        const double poseHeight = spriteHeight * pose.heightScale;
+        const int width = static_cast<int>(std::ceil((poseWidth * cosine) + (poseHeight * std::abs(sine)) + (2.0 * std::abs(pose.hipShift))));
         const int height = static_cast<int>(std::ceil(poseHeight * cosine + poseWidth * std::abs(sine)));
         frames.emplace_back(width, height, static_cast<int>(std::lround(pose.lift)),
                             static_cast<int>(std::lround(pose.offset)));
@@ -376,8 +391,11 @@ std::vector<EnemyFrame> loadEnemyFrames(const wchar_t* path, EnemyType type) {
         // Keep the original alpha and find the visible baseline for each pose.
         for (int y = 0; y < height; ++y) {
             const double dy = y + 0.5 - height * 0.5;
+            // 横移量在腰胯处最大，在头顶和脚底收回到零。
+            const double t = (y + 0.5) / height;
+            const double rowShift = pose.hipShift * (6.75 * t * t * (1.0 - t));
             for (int x = 0; x < width; ++x) {
-                const double dx = x + 0.5 - width * 0.5;
+                const double dx = (x + 0.5) - (width * 0.5) - rowShift;
                 const double sourceX = ((dx * cosine + dy * sine) / poseWidth + 0.5) * sourceWidth;
                 const double sourceY = ((dy * cosine - dx * sine) / poseHeight + 0.5) * sourceHeight;
                 DWORD pixel = 0;
@@ -637,9 +655,9 @@ constexpr BossConfig bosses[] = {
 };
 
 struct GameArt {
-    IMAGE forest, player, toyBlaster, xiongDa, xiongEr;
+    IMAGE forest, player, toyBlaster;
     IMAGE enemyShadow{enemyShadowWidth, enemyShadowHeight};
-    std::vector<EnemyFrame> bengbeng, jiji, maomao, luobotou;
+    std::vector<EnemyFrame> bengbeng, jiji, maomao, luobotou, xiongDa, xiongEr;
 };
 
 SessionAction playSession(GameArt& art, const WordBank& wordBank, int bankIndex,
@@ -1050,22 +1068,24 @@ SessionAction playSession(GameArt& art, const WordBank& wordBank, int bankIndex,
             }
 
             if (enemy.isBoss()) {
-                IMAGE& sprite = (enemy.type == EnemyType::XiongDa) ? art.xiongDa : art.xiongEr;
+                auto& frames = (enemy.type == EnemyType::XiongDa) ? art.xiongDa : art.xiongEr;
+                EnemyFrame& frame = frames[enemy.walkFrame(bossFrameCount)];
                 const int x = static_cast<int>(enemy.x);
                 const int y = static_cast<int>(enemy.y);
-                const int height = 124;
-                const int width = height * sprite.getwidth() / (std::max)(1, sprite.getheight());
-                drawTransparentPNG(x - width / 2, y - height / 2, &sprite, width, height);
+                const int width = frame.image.getwidth();
+                const int left = (x + frame.offset) - (width / 2);
+                const int top = (y + (bossSpriteHeight / 2)) - frame.footRow - frame.lift;
+                drawTransparentPNG(left, top, &frame.image, width, frame.image.getheight());
                 const std::wstring label = std::wstring(boss->name) + L"  " + std::to_wstring(enemy.hp)
                     + L" / " + std::to_wstring(boss->health);
                 settextstyle(20, 0, L"Microsoft YaHei");
                 setbkmode(TRANSPARENT);
                 settextcolor(WHITE);
-                outtextxy(x - 80, y - 99, label.c_str());
+                outtextxy(x - 80, y - 105, label.c_str());
                 setfillcolor(RGB(70, 48, 38));
-                solidrectangle(x - 80, y - 72, x + 80, y - 64);
+                solidrectangle(x - 80, y - 78, x + 80, y - 70);
                 setfillcolor(RGB(208, 69, 54));
-                solidrectangle(x - 80, y - 72, x - 80 + 160 * enemy.hp / boss->health, y - 64);
+                solidrectangle(x - 80, y - 78, x - 80 + 160 * enemy.hp / boss->health, y - 70);
                 continue;
             }
 
@@ -1321,11 +1341,11 @@ int main() {
     art.luobotou = loadEnemyFrames(L"assets/images/luobotou.png", EnemyType::LuoBoTou);
     makeEnemyShadow(art.enemyShadow);
 
-    loadimage(&art.xiongDa, L"assets/images/xiongda.png");
-    loadimage(&art.xiongEr, L"assets/images/xionger.png");
+    art.xiongDa = loadEnemyFrames(L"assets/images/xiongda.png", EnemyType::XiongDa);
+    art.xiongEr = loadEnemyFrames(L"assets/images/xionger.png", EnemyType::XiongEr);
     if ((art.player.getheight() <= 0) || (art.forest.getwidth() <= 0) ||
-        (art.toyBlaster.getwidth() <= 0) || (art.xiongDa.getwidth() <= 0) ||
-        (art.xiongEr.getwidth() <= 0) || art.bengbeng.empty() || art.jiji.empty() ||
+        (art.toyBlaster.getwidth() <= 0) || art.xiongDa.empty() ||
+        art.xiongEr.empty() || art.bengbeng.empty() || art.jiji.empty() ||
         art.maomao.empty() || art.luobotou.empty()) {
         MessageBoxW(GetHWnd(), L"游戏素材加载失败，请在包含完整 assets 文件夹的目录中启动。",
                     L"启动失败", MB_OK | MB_ICONWARNING);
