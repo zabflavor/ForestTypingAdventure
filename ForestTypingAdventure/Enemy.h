@@ -50,7 +50,10 @@ public:
         //同类小怪设成一样的基础步态周期，是为了让它们有共同的走路节奏。比如蹦蹦以 0.40 秒一轮为基准，萝卜头以 0.65 秒一轮为基准。这样蹦蹦整体迈步更快，萝卜头整体更慢，每种小怪都有自己的特点。
         //每只蹦蹦再用自己的 stepRate 微调，实际大约是 0.37～0.43 秒一轮。所以基础周期决定这一类通常走多快，随机值决定这一只在这个范围内走多快。
         case EnemyType::XiongDa:
+            stepDuration = 1.36f;
+            break;
         case EnemyType::XiongEr:
+            stepDuration = 1.04f;
             break;
         case EnemyType::BengBeng:
             speed = 38.0f;
@@ -104,8 +107,8 @@ public:
         //speed * stepDuration * strideChange 根据当前步态微调这段距离
     }
     //决定画哪一张走路图片
-    int walkFrame() const {
-        return static_cast<int>(stepPhase * walkFrameCount);
+    int walkFrame(int frameCount = walkFrameCount) const {
+        return static_cast<int>(stepPhase * frameCount);
     }
 
 private:
