@@ -64,6 +64,7 @@ protected:
     void advancePhase(float seconds) {
         stepPhase += (seconds / stepDuration);
         stepPhase -= std::floor(stepPhase);
+        // floor向下取整，保留超出整轮的进度
     }
 
     void leaveField() {
