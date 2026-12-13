@@ -23,7 +23,13 @@ public:
     float speed;
 
     virtual ~Enemy() = default;
-    virtual void update(float seconds) = 0;
+    void update(float seconds) {
+        const float previousStride = strideOffset();
+        advancePhase(seconds);
+        const float strideChange = (strideOffset() - previousStride);
+        y += (speed * seconds) + (speed * stepDuration * strideChange);
+    }
+
     virtual void reachBottom() = 0;
     virtual bool isBoss() const = 0;
 
@@ -60,6 +66,8 @@ protected:
     Enemy(EnemyType t, float startX, float startY, int initialHealth, float initialStepPhase)
         : type(t), x(startX), y(startY), speed(31.0f), stepPhase(initialStepPhase),
           hp(initialHealth), alive(initialHealth > 0) {}
+
+    virtual float strideOffset() const = 0;
 
     void advancePhase(float seconds) {
         stepPhase += (seconds / stepDuration);
@@ -115,16 +123,9 @@ public:
         leaveField();
     }
 
-    void update(float seconds) override {
-        const float previousStride = strideOffset();
-        advancePhase(seconds);
-        const float strideChange = (strideOffset() - previousStride);
-        y += (speed * seconds) + (speed * stepDuration * strideChange);
-    }
-
 private:
     //strideOffset()是一个查询函数。给它小怪当前的走路进度，它算出这个时刻的步态偏移值
-    float strideOffset() const {
+    float strideOffset() const override {
         //先把走路进度换成角度
         const float fullTurn = 6.2831853f;//约等于2派
         const float phase = stepPhase * fullTurn;
@@ -158,12 +159,18 @@ public:
         y = spawnY;
     }
 
-    void update(float seconds) override {
-        // 首领匀速前进，动作进度只控制动画帧。
-        advancePhase(seconds);
-        y += (speed * seconds);
+private:
+    float strideOffset() const override {
+        const float fullTurn = 6.2831853f;
+        const float phase = (stepPhase * fullTurn);
+        if (type == EnemyType::XiongDa) {
+            // 熊大换重心时放慢，摆回中间时迈出大步。
+            return 0.055f * std::sin(2.0f * phase);
+        }
+
+        // 熊二每轮屈膝两次，左右两步的力度略有不同。
+        return (0.060f * std::sin(2.0f * phase)) + (0.022f * std::sin(phase));
     }
 
-private:
     const float spawnY;
 };
