@@ -3,6 +3,7 @@
 #include <graphics.h>
 #include <windows.h>
 #include <commdlg.h>
+#include <memory>
 #include <vector>
 #include <random>
 #include <chrono>
@@ -669,7 +670,7 @@ SessionAction playSession(GameArt& art, const WordBank& wordBank, int bankIndex,
     float slowFactor = 1.0f;
     int difficultyStep = 0;
     // 创建怪物容器
-    std::vector<Enemy> enemies;
+    std::vector<std::unique_ptr<Enemy>> enemies;
     std::vector<ProjectileEffect> projectiles;
     // 随机数生成器
     std::mt19937 rng(std::random_device{}());
@@ -697,8 +698,8 @@ SessionAction playSession(GameArt& art, const WordBank& wordBank, int bankIndex,
         int openCount = 0;
         for (int lane = 0; lane < laneCount; ++lane) {
             const float x = laneMargin + lane * (WIDTH - 2.0f * laneMargin) / (laneCount - 1);
-            const bool occupied = std::any_of(enemies.begin(), enemies.end(), [x, y](const Enemy& enemy) {
-                return enemy.alive && enemy.x == x && std::abs(enemy.y - y) < laneSpacing;
+            const bool occupied = std::any_of(enemies.begin(), enemies.end(), [x, y](const std::unique_ptr<Enemy>& enemy) {
+                return enemy->isAlive() && (enemy->x == x) && (std::abs(enemy->y - y) < laneSpacing);
             });
             if (!occupied) {
                 openLanes[openCount++] = x;
@@ -713,8 +714,8 @@ SessionAction playSession(GameArt& art, const WordBank& wordBank, int bankIndex,
         const auto type = static_cast<EnemyType>(typeDist(rng));
         const int health = enemyHealth(rng);
         const float phase = initialStepPhase(rng);
-        enemies.emplace_back(type, x, y, health, false, phase, stepRate(rng));
-        enemies.back().speed *= speedScale * slowFactor * (1.0f + 0.15f * difficultyStep);
+        enemies.push_back(std::make_unique<NormalEnemy>(type, x, y, health, phase, stepRate(rng)));
+        enemies.back()->speed *= speedScale * slowFactor * (1.0f + 0.15f * difficultyStep);
         if (!survival) {
             ++spawnedThisWave;
         }
@@ -807,8 +808,8 @@ SessionAction playSession(GameArt& art, const WordBank& wordBank, int bankIndex,
         projectiles.clear();
         firedAim = idleAim;
         lastPlayerShot = std::chrono::steady_clock::now() - std::chrono::seconds(1);
-        enemies.emplace_back(config.type, WIDTH / 2.0f, 165.0f, config.health, true);
-        enemies.back().speed = config.speed;
+        enemies.push_back(std::make_unique<BossEnemy>(
+            config.type, WIDTH / 2.0f, 165.0f, config.health, config.speed));
         nextPrompt(wordIndex);
         flushmessage();
     };
@@ -847,19 +848,15 @@ SessionAction playSession(GameArt& art, const WordBank& wordBank, int bankIndex,
 
             // 底部防线：怪物中心到达 y=680 时触发
 
-            for (Enemy& enemy : enemies) {
-                if (!enemy.alive) {
+            for (const auto& enemy : enemies) {
+                if (!enemy->isAlive()) {
                     continue;
                 }
 
-                enemy.update(seconds);
-                if (enemy.y >= bottomLine) {
+                enemy->update(seconds);
+                if (enemy->y >= bottomLine) {
 
-                    if (enemy.isBoss()) {
-                        enemy.y = 165.0f;
-                    } else {
-                        enemy.alive = false;
-                    }
+                    enemy->reachBottom();
 
                     if (lives > 0) {
                         lives--;
@@ -876,8 +873,8 @@ SessionAction playSession(GameArt& art, const WordBank& wordBank, int bankIndex,
                 std::remove_if(
                     enemies.begin(),
                     enemies.end(),
-                    [](const Enemy& enemy) {
-                        return !enemy.alive;
+                    [](const std::unique_ptr<Enemy>& enemy) {
+                        return !enemy->isAlive();
                     }
                 ),
                 enemies.end()
@@ -925,11 +922,12 @@ SessionAction playSession(GameArt& art, const WordBank& wordBank, int bankIndex,
         }
 
         // 触底的怪物已经移除，y 最大的怪物离底线最近。
+        // 目标只借用对象地址，所有权始终留在 enemies 中。
         auto selectTarget = [&enemies]() -> Enemy* {
             Enemy* target = nullptr;
-            for (Enemy& enemy : enemies) {
-                if (enemy.alive && (target == nullptr || enemy.y > target->y)) {
-                    target = &enemy;
+            for (const auto& enemy : enemies) {
+                if (enemy->isAlive() && (target == nullptr || enemy->y > target->y)) {
+                    target = enemy.get();
                 }
             }
             return target;
@@ -980,8 +978,8 @@ SessionAction playSession(GameArt& art, const WordBank& wordBank, int bankIndex,
                     ++currentPractice->mistakeCount;
                     ++currentPractice->mistakesByPosition[position];
                 }
-                if ((target != nullptr) && !target->isBoss()) {
-                    target->shielded = true;
+                if (target != nullptr) {
+                    target->onSpellingError();
                 }
                 currentPractice->perfectStreak = 0;
                 hadMistake = true;
@@ -1012,15 +1010,15 @@ SessionAction playSession(GameArt& art, const WordBank& wordBank, int bankIndex,
                 }
                 lastPlayerShot = now;
                 if (perfect) {
-                    for (Enemy& enemy : enemies) {
-                        if (enemy.alive && (std::hypot(enemy.x - hitX, enemy.y - hitY) <= explosionRadius)) {
-                            if (enemy.takeDamage(2) && !enemy.isBoss()) {
+                    for (const auto& enemy : enemies) {
+                        if (enemy->isAlive() && (std::hypot(enemy->x - hitX, enemy->y - hitY) <= explosionRadius)) {
+                            if (enemy->takeDamage(2) && !enemy->isBoss()) {
                                 ++score;
                             }
                         }
                     }
                 }
-                if (!target->alive) {
+                if (!target->isAlive()) {
                     target = selectTarget();
                 }
             }
@@ -1062,8 +1060,9 @@ SessionAction playSession(GameArt& art, const WordBank& wordBank, int bankIndex,
             }
         }
         const COLORREF targetColor = RGB(255, 220, 90);
-        for (const Enemy& enemy : enemies) {
-            if (!enemy.alive) {
+        for (const auto& entry : enemies) {
+            const Enemy& enemy = *entry;
+            if (!enemy.isAlive()) {
                 continue;
             }
 
@@ -1076,7 +1075,7 @@ SessionAction playSession(GameArt& art, const WordBank& wordBank, int bankIndex,
                 const int left = (x + frame.offset) - (width / 2);
                 const int top = (y + (bossSpriteHeight / 2)) - frame.footRow - frame.lift;
                 drawTransparentPNG(left, top, &frame.image, width, frame.image.getheight());
-                const std::wstring label = std::wstring(boss->name) + L"  " + std::to_wstring(enemy.hp)
+                const std::wstring label = std::wstring(boss->name) + L"  " + std::to_wstring(enemy.health())
                     + L" / " + std::to_wstring(boss->health);
                 settextstyle(20, 0, L"Microsoft YaHei");
                 setbkmode(TRANSPARENT);
@@ -1085,7 +1084,7 @@ SessionAction playSession(GameArt& art, const WordBank& wordBank, int bankIndex,
                 setfillcolor(RGB(70, 48, 38));
                 solidrectangle(x - 80, y - 78, x + 80, y - 70);
                 setfillcolor(RGB(208, 69, 54));
-                solidrectangle(x - 80, y - 78, x - 80 + 160 * enemy.hp / boss->health, y - 70);
+                solidrectangle(x - 80, y - 78, x - 80 + 160 * enemy.health() / boss->health, y - 70);
                 continue;
             }
 
@@ -1120,7 +1119,7 @@ SessionAction playSession(GameArt& art, const WordBank& wordBank, int bankIndex,
                                &art.enemyShadow, enemyShadowWidth, enemyShadowHeight);
             drawTransparentPNG(left, top, &frame.image, width, height);
 
-            if (enemy.shielded) {
+            if (enemy.hasShield()) {
                 setlinecolor(RGB(94, 214, 255));
                 circle(centerX, static_cast<int>(enemy.y), enemySpriteHeight / 2 + 6);
             }
