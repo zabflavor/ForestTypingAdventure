@@ -113,7 +113,8 @@ inline int showSessionResult(const wchar_t* result, const std::wstring& score,
     const auto review = report.reviewOrder();
     // 按每个易错位置列行，长词和多次错误仍可翻页查看。
     std::vector<std::wstring> mistakes;
-    for (const auto* entry : review) {
+    for (std::size_t i = 0; i < review.size(); ++i) {
+        const auto* entry = review[i];
         for (const auto& pos : entry->second.positions) {
             mistakes.push_back(L"第 " + std::to_wstring(pos.first) + L" 位（" + entry->first[pos.first - 1]
                 + L"）    错 " + std::to_wstring(pos.second) + L" 次    " + entry->first);
