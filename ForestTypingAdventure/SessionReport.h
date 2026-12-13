@@ -3,6 +3,7 @@
 #include "WordPracticeStorage.h"
 
 #include <algorithm>
+#include <climits>
 #include <cmath>
 #include <iomanip>
 #include <limits>
@@ -105,6 +106,9 @@ inline bool readSessionHistory(const std::wstring& path, std::vector<SessionTota
             (t.reactionSeconds < 0.0) || ((t.reactions == 0) && (t.reactionSeconds != 0.0))) {
             return false;
         }
+        if (loaded.size() >= static_cast<unsigned int>(INT_MAX)) {
+            return false;
+        }
         loaded.push_back(t);
     }
     if (input.bad() || !input.eof()) {
@@ -120,12 +124,15 @@ inline bool appendSessionHistory(const WordPracticeStore& store, bool listening,
     if (!store.holdsBankLock() || !readSessionHistory(path, history)) {
         return false;
     }
+    if (history.size() >= static_cast<unsigned int>(INT_MAX)) {
+        return false;
+    }
     history.push_back(totals);
     const std::wstring temp = path + L".tmp";
     std::ofstream out(temp.c_str(), std::ios::binary | std::ios::trunc);
     out.imbue(std::locale::classic());
     out << "ForestTypingAdventure-history-1\n" << std::setprecision((std::numeric_limits<double>::max_digits10));
-    for (std::size_t i = 0; i < history.size(); ++i) {
+    for (int i = 0; i < static_cast<int>(history.size()); ++i) {
         const auto& t = history[i];
         out << t.completed << '\t' << t.correct << '\t' << t.incorrect << '\t' << t.reactions << '\t'
             << t.reactionSeconds << '\n';
