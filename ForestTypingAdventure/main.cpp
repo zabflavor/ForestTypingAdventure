@@ -848,7 +848,8 @@ SessionAction playSession(GameArt& art, const WordBank& wordBank, int bankIndex,
 
             // 底部防线：怪物中心到达 y=680 时触发
 
-            for (const auto& enemy : enemies) {
+            for (std::size_t i = 0; i < enemies.size(); ++i) {
+                const auto& enemy = enemies[i];
                 if (!enemy->isAlive()) {
                     continue;
                 }
