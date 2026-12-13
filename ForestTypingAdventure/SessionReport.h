@@ -125,7 +125,8 @@ inline bool appendSessionHistory(const WordPracticeStore& store, bool listening,
     std::ofstream out(temp.c_str(), std::ios::binary | std::ios::trunc);
     out.imbue(std::locale::classic());
     out << "ForestTypingAdventure-history-1\n" << std::setprecision((std::numeric_limits<double>::max_digits10));
-    for (const auto& t : history) {
+    for (std::size_t i = 0; i < history.size(); ++i) {
+        const auto& t = history[i];
         out << t.completed << '\t' << t.correct << '\t' << t.incorrect << '\t' << t.reactions << '\t'
             << t.reactionSeconds << '\n';
     }

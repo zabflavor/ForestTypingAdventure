@@ -901,7 +901,8 @@ SessionAction playSession(GameArt& art, const WordBank& wordBank, int bankIndex,
                     promptShownAt += pausedFor;
                 }
                 lastPlayerShot += pausedFor;
-                for (ProjectileEffect& shot : projectiles) {
+                for (std::size_t i = 0; i < projectiles.size(); ++i) {
+                    ProjectileEffect& shot = projectiles[i];
                     shot.firedAt += pausedFor;
                 }
                 if (lastUpgrade == 0) {
@@ -926,7 +927,8 @@ SessionAction playSession(GameArt& art, const WordBank& wordBank, int bankIndex,
         // 目标只借用对象地址，所有权始终留在 enemies 中。
         auto selectTarget = [&enemies]() -> Enemy* {
             Enemy* target = nullptr;
-            for (const auto& enemy : enemies) {
+            for (std::size_t i = 0; i < enemies.size(); ++i) {
+                const auto& enemy = enemies[i];
                 if (enemy->isAlive() && (target == nullptr || enemy->y > target->y)) {
                     target = enemy.get();
                 }
@@ -1011,7 +1013,8 @@ SessionAction playSession(GameArt& art, const WordBank& wordBank, int bankIndex,
                 }
                 lastPlayerShot = now;
                 if (perfect) {
-                    for (const auto& enemy : enemies) {
+                    for (std::size_t i = 0; i < enemies.size(); ++i) {
+                        const auto& enemy = enemies[i];
                         if (enemy->isAlive() && (std::hypot(enemy->x - hitX, enemy->y - hitY) <= explosionRadius)) {
                             if (enemy->takeDamage(2) && !enemy->isBoss()) {
                                 ++score;
@@ -1061,8 +1064,8 @@ SessionAction playSession(GameArt& art, const WordBank& wordBank, int bankIndex,
             }
         }
         const COLORREF targetColor = RGB(255, 220, 90);
-        for (const auto& entry : enemies) {
-            const Enemy& enemy = *entry;
+        for (std::size_t i = 0; i < enemies.size(); ++i) {
+            const Enemy& enemy = *enemies[i];
             if (!enemy.isAlive()) {
                 continue;
             }
@@ -1148,7 +1151,8 @@ SessionAction playSession(GameArt& art, const WordBank& wordBank, int bankIndex,
             }),
             projectiles.end()
         );
-        for (const ProjectileEffect& shot : projectiles) {
+        for (std::size_t i = 0; i < projectiles.size(); ++i) {
+            const ProjectileEffect& shot = projectiles[i];
             drawProjectile(shot, std::chrono::duration<float>(now - shot.firedAt).count());
         }
 
@@ -1385,7 +1389,8 @@ int main() {
         std::vector<WordPair> importedViews;
         if (bankIndex == kWordBankCount) {
             importedViews.reserve(imported.words.size());
-            for (const ImportedWord& word : imported.words) {
+            for (std::size_t i = 0; i < imported.words.size(); ++i) {
+                const ImportedWord& word = imported.words[i];
                 importedViews.push_back({word.chinese.c_str(), word.english.c_str()});
             }
         }
