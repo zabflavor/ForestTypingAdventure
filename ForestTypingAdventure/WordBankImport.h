@@ -3,7 +3,6 @@
 #include <windows.h>
 
 #include <climits>
-#include <cstddef>
 #include <istream>
 #include <string>
 #include <utility>
@@ -33,7 +32,7 @@ inline std::string trimSpaces(const std::string& field) {
 }
 
 inline bool decodeGloss(const std::string& utf8, std::wstring& gloss) {
-    if (utf8.empty() || utf8.size() > static_cast<std::size_t>(INT_MAX)) {
+    if (utf8.empty() || utf8.size() > static_cast<unsigned int>(INT_MAX)) {
         return false;
     }
 
@@ -64,7 +63,7 @@ inline bool parseLine(const std::string& line, ImportedWord& word) {
     }
 
     const std::string english = trimSpaces(line.substr(tab + 1));
-    if (english.empty()) {
+    if (english.empty() || (english.size() > static_cast<unsigned int>(INT_MAX))) {
         return false;
     }
 
@@ -87,8 +86,13 @@ inline bool parseLine(const std::string& line, ImportedWord& word) {
 inline WordBankImport readWordBank(std::istream& input) {
     WordBankImport result;
     std::string line;
-    std::size_t lineNumber = 0;
+    int lineNumber = 0;
     while (std::getline(input, line)) {
+        // 词库条数和错误行号都用 int 保存。
+        if (lineNumber == INT_MAX) {
+            result.readError = true;
+            return result;
+        }
         ++lineNumber;
         if (lineNumber == 1 && line.compare(0, 3, "\xef\xbb\xbf") == 0) {
             line.erase(0, 3);
@@ -101,7 +105,7 @@ inline WordBankImport readWordBank(std::istream& input) {
         if (word_bank_import_detail::parseLine(line, word)) {
             result.words.push_back(std::move(word));
         } else {
-            result.invalidLines.push_back(static_cast<int>(lineNumber));
+            result.invalidLines.push_back(lineNumber);
         }
     }
 

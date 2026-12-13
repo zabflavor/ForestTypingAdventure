@@ -53,7 +53,7 @@ inline bool validRecord(const std::wstring& word, const WordPracticeStats& stats
 
     int remaining = stats.mistakeCount;
     for (const auto& mistake : stats.mistakesByPosition) {
-        if (mistake.first <= 0 || static_cast<std::size_t>(mistake.first) > word.size() ||
+        if (mistake.first <= 0 || static_cast<unsigned int>(mistake.first) > word.size() ||
             mistake.second <= 0 || mistake.second > remaining) {
             return false;
         }

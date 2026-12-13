@@ -111,9 +111,10 @@ inline int showSessionResult(const wchar_t* result, const std::wstring& score,
                              const WordBank& bank, bool listening) {
     const bool saved = appendSessionHistory(store, listening, report.totals);
     const auto review = report.reviewOrder();
+    const int reviewCount = static_cast<int>(review.size());
     // 按每个易错位置列行，长词和多次错误仍可翻页查看。
     std::vector<std::wstring> mistakes;
-    for (std::size_t i = 0; i < review.size(); ++i) {
+    for (int i = 0; i < reviewCount; ++i) {
         const auto* entry = review[i];
         for (const auto& pos : entry->second.positions) {
             mistakes.push_back(L"第 " + std::to_wstring(pos.first) + L" 位（" + entry->first[pos.first - 1]
@@ -121,8 +122,8 @@ inline int showSessionResult(const wchar_t* result, const std::wstring& score,
         }
     }
     const int rows = 4;
-    const int last = mistakes.empty() ? 0 : static_cast<int>((mistakes.size() - 1) / rows);
-    int page = 0;
+    const auto last = mistakes.empty() ? 0 : ((mistakes.size() - 1) / rows);
+    unsigned long long page = 0;
     flushmessage();
     for (;;) {
         drawReportPanel();
@@ -134,7 +135,7 @@ inline int showSessionResult(const wchar_t* result, const std::wstring& score,
             reportText(145, 265, L"本局没有错字记录。");
         }
         for (int row = 0; row < rows; ++row) {
-            const auto i = static_cast<std::size_t>(page * rows + row);
+            const auto i = (page * rows) + row;
             if (i >= mistakes.size()) {
                 break;
             }
@@ -142,7 +143,7 @@ inline int showSessionResult(const wchar_t* result, const std::wstring& score,
             drawtext(mistakes[i].c_str(), &area, DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
         }
         std::wstring words = L"推荐复习（易错、反应慢）：";
-        for (std::size_t i = 0; (i < review.size()) && (i < 3); ++i) {
+        for (int i = 0; (i < reviewCount) && (i < 3); ++i) {
             if (i > 0) {
                 words += L"、";
             }

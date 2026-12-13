@@ -682,7 +682,7 @@ SessionAction playSession(GameArt& art, const WordBank& wordBank, int bankIndex,
     constexpr int laneCount = 10;
     constexpr int laneMargin = 68;
     constexpr float laneSpacing = 240.0f;
-    constexpr std::size_t maxEnemies = 14;
+    const int maxEnemies = 14;
     const float speedScale = advanced ? 1.0f : 0.85f;
     const auto spawnInterval = std::chrono::milliseconds(advanced ? 1650 : 2200);
     constexpr int enemiesPerWave = 8;
@@ -690,7 +690,7 @@ SessionAction playSession(GameArt& art, const WordBank& wordBank, int bankIndex,
     int lastUpgrade = -1;
     int spawnedThisWave = 0;
     auto spawnEnemy = [&](float y) {
-        if (enemies.size() >= maxEnemies) {
+        if (static_cast<int>(enemies.size()) >= maxEnemies) {
             return;
         }
 
@@ -848,7 +848,7 @@ SessionAction playSession(GameArt& art, const WordBank& wordBank, int bankIndex,
 
             // 底部防线：怪物中心到达 y=680 时触发
 
-            for (std::size_t i = 0; i < enemies.size(); ++i) {
+            for (int i = 0; i < static_cast<int>(enemies.size()); ++i) {
                 const auto& enemy = enemies[i];
                 if (!enemy->isAlive()) {
                     continue;
@@ -901,7 +901,7 @@ SessionAction playSession(GameArt& art, const WordBank& wordBank, int bankIndex,
                     promptShownAt += pausedFor;
                 }
                 lastPlayerShot += pausedFor;
-                for (std::size_t i = 0; i < projectiles.size(); ++i) {
+                for (unsigned long long i = 0; i < projectiles.size(); ++i) {
                     ProjectileEffect& shot = projectiles[i];
                     shot.firedAt += pausedFor;
                 }
@@ -927,7 +927,7 @@ SessionAction playSession(GameArt& art, const WordBank& wordBank, int bankIndex,
         // 目标只借用对象地址，所有权始终留在 enemies 中。
         auto selectTarget = [&enemies]() -> Enemy* {
             Enemy* target = nullptr;
-            for (std::size_t i = 0; i < enemies.size(); ++i) {
+            for (int i = 0; i < static_cast<int>(enemies.size()); ++i) {
                 const auto& enemy = enemies[i];
                 if (enemy->isAlive() && (target == nullptr || enemy->y > target->y)) {
                     target = enemy.get();
@@ -1013,7 +1013,7 @@ SessionAction playSession(GameArt& art, const WordBank& wordBank, int bankIndex,
                 }
                 lastPlayerShot = now;
                 if (perfect) {
-                    for (std::size_t i = 0; i < enemies.size(); ++i) {
+                    for (int i = 0; i < static_cast<int>(enemies.size()); ++i) {
                         const auto& enemy = enemies[i];
                         if (enemy->isAlive() && (std::hypot(enemy->x - hitX, enemy->y - hitY) <= explosionRadius)) {
                             if (enemy->takeDamage(2) && !enemy->isBoss()) {
@@ -1064,7 +1064,7 @@ SessionAction playSession(GameArt& art, const WordBank& wordBank, int bankIndex,
             }
         }
         const COLORREF targetColor = RGB(255, 220, 90);
-        for (std::size_t i = 0; i < enemies.size(); ++i) {
+        for (int i = 0; i < static_cast<int>(enemies.size()); ++i) {
             const Enemy& enemy = *enemies[i];
             if (!enemy.isAlive()) {
                 continue;
@@ -1151,7 +1151,7 @@ SessionAction playSession(GameArt& art, const WordBank& wordBank, int bankIndex,
             }),
             projectiles.end()
         );
-        for (std::size_t i = 0; i < projectiles.size(); ++i) {
+        for (unsigned long long i = 0; i < projectiles.size(); ++i) {
             const ProjectileEffect& shot = projectiles[i];
             drawProjectile(shot, std::chrono::duration<float>(now - shot.firedAt).count());
         }
@@ -1389,7 +1389,7 @@ int main() {
         std::vector<WordPair> importedViews;
         if (bankIndex == kWordBankCount) {
             importedViews.reserve(imported.words.size());
-            for (std::size_t i = 0; i < imported.words.size(); ++i) {
+            for (int i = 0; i < static_cast<int>(imported.words.size()); ++i) {
                 const ImportedWord& word = imported.words[i];
                 importedViews.push_back({word.chinese.c_str(), word.english.c_str()});
             }
