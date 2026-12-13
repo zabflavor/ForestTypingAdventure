@@ -14,7 +14,7 @@ enum class EnemyType {
 
 class Enemy {
 public:
-    static constexpr int walkFrameCount = 12;//一轮走路动作分成12个画面
+    static const int walkFrameCount = 12;//一轮走路动作分成12个画面
 
     EnemyType type;
 
@@ -125,7 +125,7 @@ private:
     //strideOffset()是一个查询函数。给它小怪当前的走路进度，它算出这个时刻的步态偏移值
     float strideOffset() const {
         //先把走路进度换成角度
-        constexpr float fullTurn = 6.2831853f;//约等于2派
+        const float fullTurn = 6.2831853f;//约等于2派
         const float phase = stepPhase * fullTurn;
         switch (type) {
         //用sin可以保证：走路的节奏会一轮一轮重复，快慢变化是平滑的。
