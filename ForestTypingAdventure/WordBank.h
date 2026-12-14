@@ -13,7 +13,7 @@ struct WordBank {
 
 namespace word_bank_detail {//是一个命名空间。它给里面的名字加上归属，让代码更好找，名字更清晰
 
-constexpr WordPair kPrimaryWords[] = {
+const WordPair kPrimaryWords[] = {
     {L"苹果", L"apple"},
     {L"香蕉", L"banana"},
     {L"兔子", L"rabbit"},
@@ -28,7 +28,7 @@ constexpr WordPair kPrimaryWords[] = {
     {L"松鼠", L"squirrel"}
 };
 
-constexpr WordPair kJuniorWords[] = {
+const WordPair kJuniorWords[] = {
     {L"学校", L"school"},
     {L"图书馆", L"library"},
     {L"天气", L"weather"},
@@ -43,7 +43,7 @@ constexpr WordPair kJuniorWords[] = {
     {L"邻居", L"neighbor"}
 };
 
-constexpr WordPair kSeniorWords[] = {
+const WordPair kSeniorWords[] = {
     {L"证据", L"evidence"},
     {L"文化", L"culture"},
     {L"志愿者", L"volunteer"},
@@ -58,7 +58,7 @@ constexpr WordPair kSeniorWords[] = {
     {L"信心", L"confidence"}
 };
 
-constexpr WordPair kCet4Words[] = {
+const WordPair kCet4Words[] = {
     {L"采用", L"adopt"},
     {L"高效的", L"efficient"},
     {L"估算", L"estimate"},
@@ -73,7 +73,7 @@ constexpr WordPair kCet4Words[] = {
     {L"转移", L"transfer"}
 };
 
-constexpr WordPair kCet6Words[] = {
+const WordPair kCet6Words[] = {
     {L"分配", L"allocate"},
     {L"含糊的", L"ambiguous"},
     {L"连贯的", L"coherent"},
@@ -88,7 +88,7 @@ constexpr WordPair kCet6Words[] = {
     {L"削弱", L"undermine"}
 };
 
-constexpr WordPair kPostgraduateWords[] = {
+const WordPair kPostgraduateWords[] = {
     {L"清楚表达", L"articulate"},
     {L"归因于", L"attribute"},
     {L"基准", L"benchmark"},
@@ -103,7 +103,7 @@ constexpr WordPair kPostgraduateWords[] = {
     {L"不可否认的", L"undeniable"}
 };
 
-constexpr WordPair kIeltsWords[] = {
+const WordPair kIeltsWords[] = {
     {L"适应", L"adaptation"},
     {L"生物多样的", L"biodiverse"},
     {L"拥堵", L"congestion"},
@@ -118,7 +118,7 @@ constexpr WordPair kIeltsWords[] = {
     {L"可再生的", L"renewable"}
 };
 
-constexpr WordPair kGreWords[] = {
+const WordPair kGreWords[] = {
     {L"异常的", L"aberrant"},
     {L"简朴的", L"austere"},
     {L"勤勉的", L"assiduous"},
@@ -134,7 +134,7 @@ constexpr WordPair kGreWords[] = {
 };
 
 template <int Count>//函数模版，可以接受不同长度的词表 参数是count 表示传进来的词表有多少条 自动得到条数
-constexpr WordBank makeWordBank(const wchar_t* name, const WordPair (&words)[Count]) {
+WordBank makeWordBank(const wchar_t* name, const WordPair (&words)[Count]) {
     //words 是参数名。
     //(&words) 表示 words 是一个引用。括号先把 & 和 words 绑在一起。
     //[Count] 说明这个引用连着的是一个长度为 Count 的数组。
@@ -147,7 +147,7 @@ constexpr WordBank makeWordBank(const wchar_t* name, const WordPair (&words)[Cou
 
 } // namespace word_bank_detail
 
-constexpr WordBank kWordBanks[] = {
+const WordBank kWordBanks[] = {
     word_bank_detail::makeWordBank(L"小学", word_bank_detail::kPrimaryWords),
     word_bank_detail::makeWordBank(L"初中", word_bank_detail::kJuniorWords),
     word_bank_detail::makeWordBank(L"高中", word_bank_detail::kSeniorWords),
@@ -158,4 +158,4 @@ constexpr WordBank kWordBanks[] = {
     word_bank_detail::makeWordBank(L"GRE", word_bank_detail::kGreWords)
 };
 //算出一共几个内置词库
-constexpr int kWordBankCount = static_cast<int>(sizeof(kWordBanks) / sizeof(kWordBanks[0]));
+const int kWordBankCount = static_cast<int>(sizeof(kWordBanks) / sizeof(kWordBanks[0]));
