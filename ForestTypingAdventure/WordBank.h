@@ -1,4 +1,6 @@
 #pragma once
+#include <type_traits>
+
 //WordPair 表示一条词
 struct WordPair {
     const wchar_t* chinese;
@@ -133,32 +135,13 @@ const WordPair kGreWords[] = {
     {L"务实的", L"pragmatic"}
 };
 
-// 在数组转换为指针前计算条数，保证每套词库至少有两个词。
-const int kPrimaryWordCount = static_cast<int>(sizeof(kPrimaryWords) / sizeof(kPrimaryWords[0]));
-static_assert((kPrimaryWordCount >= 2), "kPrimaryWords needs at least two words.");
+// 用引用保留整个数组的类型，便于 sizeof 计算词条数。
+template <typename T>
+WordBank makeWordBank(const wchar_t* name, const T& words) {
+    static_assert(std::is_array<T>::value, "Pass a word array, not a pointer.");
+    const int count = static_cast<int>(sizeof(T) / sizeof(WordPair));
+    static_assert((count >= 2), "A word bank needs at least two words.");
 
-const int kJuniorWordCount = static_cast<int>(sizeof(kJuniorWords) / sizeof(kJuniorWords[0]));
-static_assert((kJuniorWordCount >= 2), "kJuniorWords needs at least two words.");
-
-const int kSeniorWordCount = static_cast<int>(sizeof(kSeniorWords) / sizeof(kSeniorWords[0]));
-static_assert((kSeniorWordCount >= 2), "kSeniorWords needs at least two words.");
-
-const int kCet4WordCount = static_cast<int>(sizeof(kCet4Words) / sizeof(kCet4Words[0]));
-static_assert((kCet4WordCount >= 2), "kCet4Words needs at least two words.");
-
-const int kCet6WordCount = static_cast<int>(sizeof(kCet6Words) / sizeof(kCet6Words[0]));
-static_assert((kCet6WordCount >= 2), "kCet6Words needs at least two words.");
-
-const int kPostgraduateWordCount = static_cast<int>(sizeof(kPostgraduateWords) / sizeof(kPostgraduateWords[0]));
-static_assert((kPostgraduateWordCount >= 2), "kPostgraduateWords needs at least two words.");
-
-const int kIeltsWordCount = static_cast<int>(sizeof(kIeltsWords) / sizeof(kIeltsWords[0]));
-static_assert((kIeltsWordCount >= 2), "kIeltsWords needs at least two words.");
-
-const int kGreWordCount = static_cast<int>(sizeof(kGreWords) / sizeof(kGreWords[0]));
-static_assert((kGreWordCount >= 2), "kGreWords needs at least two words.");
-
-inline WordBank makeWordBank(const wchar_t* name, const WordPair* words, int count) {
     WordBank bank;
     bank.name = name;
     bank.words = words;
@@ -169,14 +152,14 @@ inline WordBank makeWordBank(const wchar_t* name, const WordPair* words, int cou
 } // namespace word_bank_detail
 
 const WordBank kWordBanks[] = {
-    word_bank_detail::makeWordBank(L"小学", word_bank_detail::kPrimaryWords, word_bank_detail::kPrimaryWordCount),
-    word_bank_detail::makeWordBank(L"初中", word_bank_detail::kJuniorWords, word_bank_detail::kJuniorWordCount),
-    word_bank_detail::makeWordBank(L"高中", word_bank_detail::kSeniorWords, word_bank_detail::kSeniorWordCount),
-    word_bank_detail::makeWordBank(L"四级", word_bank_detail::kCet4Words, word_bank_detail::kCet4WordCount),
-    word_bank_detail::makeWordBank(L"六级", word_bank_detail::kCet6Words, word_bank_detail::kCet6WordCount),
-    word_bank_detail::makeWordBank(L"考研", word_bank_detail::kPostgraduateWords, word_bank_detail::kPostgraduateWordCount),
-    word_bank_detail::makeWordBank(L"雅思", word_bank_detail::kIeltsWords, word_bank_detail::kIeltsWordCount),
-    word_bank_detail::makeWordBank(L"GRE", word_bank_detail::kGreWords, word_bank_detail::kGreWordCount)
+    word_bank_detail::makeWordBank(L"小学", word_bank_detail::kPrimaryWords),
+    word_bank_detail::makeWordBank(L"初中", word_bank_detail::kJuniorWords),
+    word_bank_detail::makeWordBank(L"高中", word_bank_detail::kSeniorWords),
+    word_bank_detail::makeWordBank(L"四级", word_bank_detail::kCet4Words),
+    word_bank_detail::makeWordBank(L"六级", word_bank_detail::kCet6Words),
+    word_bank_detail::makeWordBank(L"考研", word_bank_detail::kPostgraduateWords),
+    word_bank_detail::makeWordBank(L"雅思", word_bank_detail::kIeltsWords),
+    word_bank_detail::makeWordBank(L"GRE", word_bank_detail::kGreWords)
 };
 //算出一共几个内置词库
 const int kWordBankCount = static_cast<int>(sizeof(kWordBanks) / sizeof(kWordBanks[0]));
