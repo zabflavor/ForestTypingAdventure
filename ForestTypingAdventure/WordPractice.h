@@ -1,8 +1,6 @@
 #pragma once
 
-#include <algorithm>
 #include <chrono>
-#include <cwchar>
 #include <map>
 #include <random>
 #include <string>
@@ -21,14 +19,32 @@ struct WordPracticeStats {
 using WordPracticeRecords = std::map<std::wstring, WordPracticeStats>;
 
 inline double wordPracticeWeight(const WordPracticeStats& stats) {
-    const double mistakeBoost = 0.5 * (std::min)(stats.mistakeCount, 6);
+    // 错误次数和连续全对次数都只计算前 6 次。
+    const int countLimit = 6;
+    int mistakes = stats.mistakeCount;
+    if (mistakes > countLimit) {
+        mistakes = countLimit;
+    }
+    const double mistakeBoost = 0.5 * mistakes;
+
     double delayBoost = 0.0;
     if (stats.firstKeyCount > 0) {
         const double totalSeconds = std::chrono::duration<double>(stats.firstKeyTotal).count();
         const double averageSeconds = totalSeconds / stats.firstKeyCount;
-        delayBoost = (std::min)(2.0, (std::max)(0.0, averageSeconds - 1.5));
+        // 平均首键耗时超过 1.5 秒才增加权重，最多增加 2。
+        if (averageSeconds > 1.5) {
+            delayBoost = averageSeconds - 1.5;
+        }
+        if (delayBoost > 2.0) {
+            delayBoost = 2.0;
+        }
     }
-    const double streakFactor = 1.0 + 0.5 * (std::min)(stats.perfectStreak, 6);
+
+    int streak = stats.perfectStreak;
+    if (streak > countLimit) {
+        streak = countLimit;
+    }
+    const double streakFactor = 1.0 + (0.5 * streak);
     return (1.0 + mistakeBoost + delayBoost) / streakFactor;
 }
 
@@ -38,30 +54,42 @@ inline int choosePracticeWord(const WordBank& bank, const WordPracticeRecords& r
         return 0;
     }
 
-    const wchar_t* previous = previousIndex < 0 ? nullptr : bank.words[previousIndex].english;
-    std::vector<double> weights;
-    weights.reserve(bank.count);
+    const wchar_t* previous = nullptr;
+    if (previousIndex >= 0) {
+        previous = bank.words[previousIndex].english;
+    }
+
+    std::vector<double> weights(bank.count, 0.0);
     bool hasDifferentWord = false;
     for (int i = 0; i < bank.count; ++i) {
-        const wchar_t* english = bank.words[i].english;
-        if (previous != nullptr && std::wcscmp(previous, english) == 0) {
-            weights.push_back(0.0);
-            continue;
+        const std::wstring english = bank.words[i].english;
+        if ((previous != nullptr) && (english == previous)) {
+            continue;  // 与上次拼写相同的词保持零权重。
         }
 
         hasDifferentWord = true;
-        const auto record = records.find(english);
-        const double practiceWeight = (record == records.end()) ? 1.0 : wordPracticeWeight(record->second);
-        const bool longWord = (std::wcslen(english) >= 6);
-        const double lengthWeight = (longWord == advanced) ? 2.0 : 1.0;
-        weights.push_back(practiceWeight * lengthWeight);
+        double weight = 1.0;
+        const WordPracticeRecords::const_iterator record = records.find(english);
+        if (record != records.end()) {
+            weight = wordPracticeWeight(record->second);
+        }
+
+        // 进阶偏好长词，基础偏好短词。符合偏好的词权重翻倍。
+        const bool longWord = (english.size() >= 6);
+        if (longWord == advanced) {
+            weight *= 2.0;
+        }
+        weights[i] = weight;
     }
 
     // 自定义词库有时只有同一拼写的不同释义。
     if (!hasDifferentWord) {
         std::uniform_int_distribution<int> anotherRow(0, bank.count - 2);
         const int index = anotherRow(rng);
-        return index < previousIndex ? index : index + 1;
+        if (index < previousIndex) {
+            return index;
+        }
+        return index + 1;
     }
 
     std::discrete_distribution<int> nextWord(weights.begin(), weights.end());
