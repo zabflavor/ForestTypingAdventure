@@ -137,7 +137,11 @@ template <int Count>//函数模版，可以接受不同长度的词表 参数是
 WordBank makeWordBank(const wchar_t* name, const WordPair (&words)[Count]) {
     static_assert((Count >= 2), "A word bank needs at least two words for repeat-free selection.");
     //保证一个词库里至少有两个词条
-    return {name, words, Count};
+    WordBank bank;
+    bank.name = name;
+    bank.words = words;
+    bank.count = Count;
+    return bank;
 }
 
 } // namespace word_bank_detail
