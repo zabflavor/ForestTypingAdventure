@@ -22,8 +22,12 @@ struct WordBankImport {
 namespace word_bank_import_detail {
 
 inline std::string trimSpaces(const std::string& field) {
-    std::string::size_type first = 0;
-    std::string::size_type end = field.size();
+    if (field.size() > INT_MAX) {
+        return "";
+    }
+
+    int first = 0;
+    int end = static_cast<int>(field.size());
 
     // 从左边跳过空格。
     while ((first < end) && (field[first] == ' ')) {
