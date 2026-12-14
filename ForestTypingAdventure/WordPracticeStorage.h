@@ -113,11 +113,11 @@ public:
             ? L"custom-" + word_practice_storage_detail::customBankId(bank)
             : L"bank-" + std::to_wstring(bankIndex);
         path_ = directory + L"\\practice-" + bankId + L".tsv";
-        if (!CreateDirectoryW(directory.c_str(), nullptr) && GetLastError() != ERROR_ALREADY_EXISTS) {
+        if (!CreateDirectoryW(directory.data(), nullptr) && GetLastError() != ERROR_ALREADY_EXISTS) {
             return;
         }
         const std::wstring lockPath = path_ + L".lock";
-        lock_ = CreateFileW(lockPath.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr,
+        lock_ = CreateFileW(lockPath.data(), GENERIC_READ | GENERIC_WRITE, 0, nullptr,
                             OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
     }
 
@@ -147,7 +147,7 @@ public:
             return false;
         }
 
-        const DWORD attributes = GetFileAttributesW(path_.c_str());
+        const DWORD attributes = GetFileAttributesW(path_.data());
         if (attributes == INVALID_FILE_ATTRIBUTES) {
             if (GetLastError() == ERROR_FILE_NOT_FOUND && lock_ != INVALID_HANDLE_VALUE) {
                 records.clear();
@@ -159,7 +159,7 @@ public:
             return false;
         }
 
-        std::ifstream file(path_.c_str(), std::ios::binary);
+        std::ifstream file(path_.data(), std::ios::binary);
         std::string line;
         if (!std::getline(file, line) || line != word_practice_storage_detail::fileVersion) {
             return false;
@@ -191,7 +191,7 @@ public:
         }
 
         const std::wstring temporary = path_ + L".tmp";
-        std::ofstream file(temporary.c_str(), std::ios::binary | std::ios::trunc);
+        std::ofstream file(temporary.data(), std::ios::binary | std::ios::trunc);
         file.imbue(std::locale::classic());
         file << word_practice_storage_detail::fileVersion << '\n';
         for (const auto& entry : records) {
@@ -206,10 +206,10 @@ public:
         }
         file.close();
 
-        if (file && MoveFileExW(temporary.c_str(), path_.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+        if (file && MoveFileExW(temporary.data(), path_.data(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
             return true;
         }
-        DeleteFileW(temporary.c_str());
+        DeleteFileW(temporary.data());
         return false;
     }
 
