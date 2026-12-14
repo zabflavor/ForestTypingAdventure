@@ -137,7 +137,7 @@ const WordPair kGreWords[] = {
 // 用引用保留整个数组的类型，便于 sizeof 计算词条数。
 template <typename T>
 WordBank makeWordBank(const wchar_t* name, const T& words) {
-    const int count = static_cast<int>(sizeof(T) / sizeof(WordPair));
+    const int count = sizeof(T) / sizeof(WordPair);
     static_assert((count >= 2), "A word bank needs at least two words.");
 
     WordBank bank;
@@ -160,4 +160,4 @@ const WordBank kWordBanks[] = {
     word_bank_detail::makeWordBank(L"GRE", word_bank_detail::kGreWords)
 };
 //算出一共几个内置词库
-const int kWordBankCount = static_cast<int>(sizeof(kWordBanks) / sizeof(kWordBanks[0]));
+const int kWordBankCount = sizeof(kWordBanks) / sizeof(kWordBanks[0]);
