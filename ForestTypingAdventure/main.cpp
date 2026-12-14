@@ -58,6 +58,18 @@ constexpr float muzzleFlashTime = 0.065f;
 constexpr float recoilTime = 0.17f;
 constexpr float barrelReach = 42.0f;
 
+// 将数值限制在指定范围内，T 由传入的参数类型决定。
+template <typename T>
+T limitValue(T value, T minValue, T maxValue) {
+    if (value < minValue) {
+        return minValue;
+    }
+    if (value > maxValue) {
+        return maxValue;
+    }
+    return value;
+}
+
 struct Aim {
     float x;
     float y;
@@ -828,12 +840,13 @@ SessionAction playSession(GameArt& art, const WordBank& wordBank, int bankIndex,
         // 获取当前时间
         // ------------------------
         const auto now = std::chrono::steady_clock::now();
-        const float seconds = (std::min)(0.05f, std::chrono::duration<float>(now - lastFrame).count());
+        const float frameSeconds = std::chrono::duration<float>(now - lastFrame).count();
+        const float seconds = limitValue(frameSeconds, 0.0f, 0.05f);
         lastFrame = now;
 
         const int elapsedSeconds = static_cast<int>(std::chrono::duration_cast<std::chrono::seconds>(now - startedAt).count());
         if (survival) {
-            difficultyStep = (std::min)(8, elapsedSeconds / 30);
+            difficultyStep = limitValue((elapsedSeconds / 30), 0, 8);
         }
         const auto interval = spawnInterval - std::chrono::milliseconds(120 * difficultyStep);
         if ((boss == nullptr) && (survival || (spawnedThisWave < enemiesPerWave)) && ((now - lastSpawn) >= interval)) {
