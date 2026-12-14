@@ -24,7 +24,7 @@ namespace word_bank_import_detail {
 inline std::string trimSpaces(const std::string& field) {
     const auto first = field.find_first_not_of(' ');
     if (first == std::string::npos) {
-        return {};
+        return "";
     }
 
     const auto last = field.find_last_not_of(' ');
@@ -32,7 +32,7 @@ inline std::string trimSpaces(const std::string& field) {
 }
 
 inline bool decodeGloss(const std::string& utf8, std::wstring& gloss) {
-    if (utf8.empty() || utf8.size() > static_cast<unsigned int>(INT_MAX)) {
+    if (utf8.empty() || utf8.size() > INT_MAX) {
         return false;
     }
 
@@ -47,7 +47,8 @@ inline bool decodeGloss(const std::string& utf8, std::wstring& gloss) {
         return false;
     }
 
-    for (wchar_t ch : gloss) {
+    for (int i = 0; i < charCount; ++i) {
+        const wchar_t ch = gloss[i];
         if (ch < L' ' || (ch >= L'\x007f' && ch <= L'\x009f') ||
             ch == L'\u2028' || ch == L'\u2029' || ch == L'\ufeff') {
             return false;
@@ -58,24 +59,27 @@ inline bool decodeGloss(const std::string& utf8, std::wstring& gloss) {
 
 inline bool parseLine(const std::string& line, ImportedWord& word) {
     const auto tab = line.find('\t');
-    if (tab == std::string::npos || line.find('\t', tab + 1) != std::string::npos) {
+    if (tab == std::string::npos) {
         return false;
     }
 
     const std::string english = trimSpaces(line.substr(tab + 1));
-    if (english.empty() || (english.size() > static_cast<unsigned int>(INT_MAX))) {
+    if (english.empty() || (english.size() > INT_MAX)) {
         return false;
     }
 
-    word.english.reserve(english.size());
-    for (char ch : english) {
-        if (ch >= 'A' && ch <= 'Z') {
-            word.english.push_back(static_cast<wchar_t>(ch - 'A' + L'a'));
-        } else if (ch >= 'a' && ch <= 'z') {
-            word.english.push_back(static_cast<wchar_t>(ch));
-        } else {
+    // 英文栏只允许字母，多余的制表符也会被判为错误。
+    const int length = static_cast<int>(english.size());
+    word.english.resize(length);
+    for (int i = 0; i < length; ++i) {
+        wchar_t ch = english[i];
+        if ((ch >= L'A') && (ch <= L'Z')) {
+            ch += (L'a' - L'A');
+        }
+        if ((ch < L'a') || (ch > L'z')) {
             return false;
         }
+        word.english[i] = ch;
     }
 
     return decodeGloss(trimSpaces(line.substr(0, tab)), word.chinese);
@@ -109,6 +113,6 @@ inline WordBankImport readWordBank(std::istream& input) {
         }
     }
 
-    result.readError = input.bad() || !input.eof();
+    result.readError = (input.bad() || !input.eof());
     return result;
 }
