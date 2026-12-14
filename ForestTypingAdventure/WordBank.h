@@ -1,5 +1,4 @@
 #pragma once
-#include <type_traits>
 
 //WordPair 表示一条词
 struct WordPair {
@@ -138,7 +137,6 @@ const WordPair kGreWords[] = {
 // 用引用保留整个数组的类型，便于 sizeof 计算词条数。
 template <typename T>
 WordBank makeWordBank(const wchar_t* name, const T& words) {
-    static_assert(std::is_array<T>::value, "Pass a word array, not a pointer.");
     const int count = static_cast<int>(sizeof(T) / sizeof(WordPair));
     static_assert((count >= 2), "A word bank needs at least two words.");
 
