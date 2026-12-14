@@ -29,7 +29,8 @@ inline double wordPracticeWeight(const WordPracticeStats& stats) {
 
     double delayBoost = 0.0;
     if (stats.firstKeyCount > 0) {
-        const double totalSeconds = std::chrono::duration<double>(stats.firstKeyTotal).count();
+        const std::chrono::duration<double> seconds = stats.firstKeyTotal;
+        const double totalSeconds = seconds.count();
         const double averageSeconds = totalSeconds / stats.firstKeyCount;
         // 平均首键耗时超过 1.5 秒才增加权重，最多增加 2。
         if (averageSeconds > 1.5) {
@@ -54,7 +55,7 @@ inline int choosePracticeWord(const WordBank& bank, const WordPracticeRecords& r
         return 0;
     }
 
-    const wchar_t* previous = nullptr;
+    std::wstring previous;
     if (previousIndex >= 0) {
         previous = bank.words[previousIndex].english;
     }
@@ -63,7 +64,7 @@ inline int choosePracticeWord(const WordBank& bank, const WordPracticeRecords& r
     bool hasDifferentWord = false;
     for (int i = 0; i < bank.count; ++i) {
         const std::wstring english = bank.words[i].english;
-        if ((previous != nullptr) && (english == previous)) {
+        if ((previousIndex >= 0) && (english == previous)) {
             continue;  // 与上次拼写相同的词保持零权重。
         }
 
