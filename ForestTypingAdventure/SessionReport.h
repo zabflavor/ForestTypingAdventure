@@ -79,9 +79,9 @@ inline bool readSessionHistory(const std::wstring& path, std::vector<SessionTota
     if (path.empty()) {
         return false;
     }
-    std::ifstream input(path.c_str(), std::ios::binary);
+    std::ifstream input(path.data(), std::ios::binary);
     if (!input) {
-        const DWORD attr = GetFileAttributesW(path.c_str());
+        const DWORD attr = GetFileAttributesW(path.data());
         if ((attr == INVALID_FILE_ATTRIBUTES) && (GetLastError() == ERROR_FILE_NOT_FOUND)) {
             history.clear();
             return true;
@@ -129,7 +129,7 @@ inline bool appendSessionHistory(const WordPracticeStore& store, bool listening,
     }
     history.push_back(totals);
     const std::wstring temp = path + L".tmp";
-    std::ofstream out(temp.c_str(), std::ios::binary | std::ios::trunc);
+    std::ofstream out(temp.data(), std::ios::binary | std::ios::trunc);
     out.imbue(std::locale::classic());
     out << "ForestTypingAdventure-history-1\n" << std::setprecision((std::numeric_limits<double>::max_digits10));
     for (int i = 0; i < static_cast<int>(history.size()); ++i) {
@@ -138,9 +138,9 @@ inline bool appendSessionHistory(const WordPracticeStore& store, bool listening,
             << t.reactionSeconds << '\n';
     }
     out.close();
-    if (out && MoveFileExW(temp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+    if (out && MoveFileExW(temp.data(), path.data(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
         return true;
     }
-    DeleteFileW(temp.c_str());
+    DeleteFileW(temp.data());
     return false;
 }

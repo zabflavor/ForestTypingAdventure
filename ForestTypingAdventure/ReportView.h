@@ -13,7 +13,7 @@ inline std::wstring reportNumber(double value) {
 }
 
 inline void reportText(int x, int y, const std::wstring& text) {
-    outtextxy(x, y, text.c_str());
+    outtextxy(x, y, text.data());
 }
 
 inline std::wstring reportMetrics(const SessionTotals& totals) {
@@ -140,7 +140,7 @@ inline int showSessionResult(const wchar_t* result, const std::wstring& score,
                 break;
             }
             RECT area{145, 262 + row * 34, 1125, 294 + row * 34};
-            drawtext(mistakes[i].c_str(), &area, DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+            drawtext(mistakes[i].data(), &area, DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
         }
         std::wstring words = L"推荐复习（易错、反应慢）：";
         for (int i = 0; (i < reviewCount) && (i < 3); ++i) {
@@ -153,7 +153,7 @@ inline int showSessionResult(const wchar_t* result, const std::wstring& score,
             words += L"暂无";
         }
         RECT area{145, 425, 1125, 461};
-        drawtext(words.c_str(), &area, DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+        drawtext(words.data(), &area, DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
         if (!saved) {
             reportText(145, 468, L"本局历史未保存，请检查存档权限或其他运行中的游戏。");
         }

@@ -477,7 +477,7 @@ int chooseWaveUpgrade() {
     settextstyle(24, 0, L"Microsoft YaHei");
     for (int i = 0; i < 3; ++i) {
         const std::wstring option = std::to_wstring(i + 1) + L"    " + upgradeNames[i];
-        outtextxy(455, 295 + (50 * i), option.c_str());
+        outtextxy(455, 295 + (50 * i), option.data());
     }
     outtextxy(440, 465, L"按 1、2 或 3 继续，Esc 退出");
     flushmessage();
@@ -517,14 +517,14 @@ void drawWordBankMenu(IMAGE& forest, const WordBankImport& imported, bool advanc
         const int y = 225 + (i / 2) * 76;
         solidrectangle(x, y, x + 280, y + 54);
         const std::wstring label = std::to_wstring(i + 1) + L"  " + kWordBanks[i].name;
-        outtextxy(x + 24, y + 14, label.c_str());
+        outtextxy(x + 24, y + 14, label.data());
     }
 
     solidrectangle(panelLeft + 50, 529, panelLeft + 630, 582);
     const std::wstring customOption = imported.words.empty()
         ? L"I  导入自定义词库"
         : L"9  自定义词库（" + std::to_wstring(imported.words.size()) + L" 词）    I  重新导入";
-    outtextxy(panelLeft + 74, 543, customOption.c_str());
+    outtextxy(panelLeft + 74, 543, customOption.data());
 
     settextstyle(20, 0, L"Microsoft YaHei");
     const wchar_t* formatHint = L"UTF-8 文本每行一词，中文释义与英文单词之间按 Tab";
@@ -576,18 +576,18 @@ void showWordBankImportResult(IMAGE& forest, const WordBankImport& result) {
             outtextxy(350, 225, L"无法完整读取文件，请返回后重新选择。");
         } else {
             const std::wstring valid = L"有效词条：" + std::to_wstring(result.words.size());
-            outtextxy(350, 225, valid.c_str());
+            outtextxy(350, 225, valid.data());
             outtextxy(350, 278, invalidCount == 0 ? L"无效行：无" : L"无效行号");
             const int start = page * perPage;
             const int onPage = (std::min)(perPage, invalidCount - start);
             for (int i = 0; i < onPage; ++i) {
                 const std::wstring number = std::to_wstring(result.invalidLines[start + i]);
-                outtextxy(350 + (i % perRow) * 150, 317 + (i / perRow) * 33, number.c_str());
+                outtextxy(350 + (i % perRow) * 150, 317 + (i / perRow) * 33, number.data());
             }
             if (lastPage > 0) {
                 const std::wstring paging = std::to_wstring(page + 1) + L" / "
                     + std::to_wstring(lastPage + 1) + L" 页    Page Up / Page Down 翻页";
-                outtextxy(350, 537, paging.c_str());
+                outtextxy(350, 537, paging.data());
             }
         }
         settextstyle(20, 0, L"Microsoft YaHei");
@@ -1097,7 +1097,7 @@ SessionAction playSession(GameArt& art, const WordBank& wordBank, int bankIndex,
                 settextstyle(20, 0, L"Microsoft YaHei");
                 setbkmode(TRANSPARENT);
                 settextcolor(WHITE);
-                outtextxy(x - 80, y - 105, label.c_str());
+                outtextxy(x - 80, y - 105, label.data());
                 setfillcolor(RGB(70, 48, 38));
                 solidrectangle(x - 80, y - 78, x + 80, y - 70);
                 setfillcolor(RGB(208, 69, 54));
@@ -1180,7 +1180,7 @@ SessionAction playSession(GameArt& art, const WordBank& wordBank, int bankIndex,
             const bool revealing = listening && (now < revealUntil);
             const wchar_t* hintText = word.chinese;
             if (listening) {
-                hintText = revealing ? completedGloss.c_str() : ((speaking || promptNeedsDisplay) ? L"正在朗读…" : L"听音拼写　空格重听");
+                hintText = revealing ? completedGloss.data() : ((speaking || promptNeedsDisplay) ? L"正在朗读…" : L"听音拼写　空格重听");
             }
             drawtext(hintText, &hint, DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
 
@@ -1206,7 +1206,7 @@ SessionAction playSession(GameArt& art, const WordBank& wordBank, int bankIndex,
             settextstyle(start > 0 || moreSlots ? 20 : 24, 0, L"Consolas");
             settextcolor(targetColor);
             if (!revealing) {
-                outtextxy(40, HEIGHT - 55, progress.c_str());
+                outtextxy(40, HEIGHT - 55, progress.data());
             }
         }
 
@@ -1259,10 +1259,10 @@ SessionAction playSession(GameArt& art, const WordBank& wordBank, int bankIndex,
         outtextxy(900, 35, waveText);
         if (survival) {
             const std::wstring level = L"生存难度：" + std::to_wstring(difficultyStep + 1);
-            outtextxy(900, 64, level.c_str());
+            outtextxy(900, 64, level.data());
         } else if (lastUpgrade >= 0) {
             const std::wstring choice = std::wstring(L"上次选择：") + upgradeNames[lastUpgrade];
-            outtextxy(900, 64, choice.c_str());
+            outtextxy(900, 64, choice.data());
         }
 
         TCHAR scoreText[32];
@@ -1404,7 +1404,7 @@ int main() {
             importedViews.reserve(imported.words.size());
             for (int i = 0; i < static_cast<int>(imported.words.size()); ++i) {
                 const ImportedWord& word = imported.words[i];
-                importedViews.push_back({word.chinese.c_str(), word.english.c_str()});
+                importedViews.push_back({word.chinese.data(), word.english.data()});
             }
         }
         const WordBank customBank{L"自定义词库", importedViews.data(), static_cast<int>(importedViews.size())};
