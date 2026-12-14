@@ -69,8 +69,15 @@ inline bool decodeGloss(const std::string& utf8, std::wstring& gloss) {
 }
 
 inline bool parseLine(const std::string& line, ImportedWord& word) {
-    const auto tab = line.find('\t');
-    if (tab == std::string::npos) {
+    // 从左往右寻找第一个制表符。
+    unsigned int tab = 0;
+    while ((tab < line.size()) && (line[tab] != '\t')) {
+        if (tab == INT_MAX) {
+            return false;
+        }
+        ++tab;
+    }
+    if (tab == line.size()) {
         return false;
     }
 
@@ -80,9 +87,8 @@ inline bool parseLine(const std::string& line, ImportedWord& word) {
     }
 
     // 英文栏只允许字母，多余的制表符也会被判为错误。
-    const int length = static_cast<int>(english.size());
-    word.english.resize(length);
-    for (int i = 0; i < length; ++i) {
+    word.english.resize(english.size());
+    for (unsigned int i = 0; i < english.size(); ++i) {
         wchar_t ch = english[i];
         if ((ch >= L'A') && (ch <= L'Z')) {
             ch += (L'a' - L'A');
