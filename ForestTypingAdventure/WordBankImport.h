@@ -22,13 +22,20 @@ struct WordBankImport {
 namespace word_bank_import_detail {
 
 inline std::string trimSpaces(const std::string& field) {
-    const auto first = field.find_first_not_of(' ');
-    if (first == std::string::npos) {
-        return "";
+    std::string::size_type first = 0;
+    std::string::size_type end = field.size();
+
+    // 从左边跳过空格。
+    while ((first < end) && (field[first] == ' ')) {
+        ++first;
     }
 
-    const auto last = field.find_last_not_of(' ');
-    return field.substr(first, last - first + 1);
+    // end 指向保留范围之后的位置，所以检查 end - 1。
+    while ((end > first) && (field[end - 1] == ' ')) {
+        --end;
+    }
+
+    return field.substr(first, end - first);
 }
 
 inline bool decodeGloss(const std::string& utf8, std::wstring& gloss) {
