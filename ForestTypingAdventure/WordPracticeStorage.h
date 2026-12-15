@@ -8,7 +8,7 @@
 #include <locale>
 #include <sstream>
 #include <string>
-#include <utility>
+#include <map>
 
 #include "WordPractice.h"
 
@@ -20,7 +20,8 @@ inline bool validRecord(const std::wstring& word, const WordPracticeStats& stats
     if (word.empty()) {
         return false;
     }
-    for (wchar_t ch : word) {
+    for (unsigned long long i = 0; i < word.size(); ++i) {
+        const wchar_t ch = word[i];
         if ((ch < L'a') || (ch > L'z')) {
             return false;
         }
@@ -38,51 +39,78 @@ inline bool validRecord(const std::wstring& word, const WordPracticeStats& stats
 
     // 每个位置的错误次数相加必须等于总错误次数。
     int remaining = stats.mistakeCount;
-    for (const auto& mistake : stats.mistakesByPosition) {
-        if (mistake.first <= 0 || static_cast<unsigned int>(mistake.first) > word.size() ||
-            mistake.second <= 0 || mistake.second > remaining) {
+    const std::map<int, int>& mistakes = stats.mistakesByPosition;
+    std::map<int, int>::const_iterator it;
+    for (it = mistakes.begin(); it != mistakes.end(); ++it) {
+        const int position = it->first;
+        const int count = it->second;
+        if (position < 1) {
             return false;
         }
-        remaining -= mistake.second;
+        const unsigned int letterNumber = position;
+        if (letterNumber > word.size()) {
+            return false;
+        }
+        if ((count < 1) || (count > remaining)) {
+            return false;
+        }
+        remaining -= count;
     }
     return (remaining == 0);
 }
 
 inline bool readRecord(const std::string& line, WordPracticeRecords& records) {
     std::istringstream fields(line);
+    // 读写数字使用同一种格式，避免受系统地区设置影响。
     fields.imbue(std::locale::classic());
     std::string word;
     WordPracticeStats stats;
     std::int64_t milliseconds;
-    const std::chrono::steady_clock::duration maxTime = (std::chrono::steady_clock::duration::max)();
+    // 先检查毫秒数能否安全转换为游戏计时器的时间单位。
+    using GameTime = std::chrono::steady_clock::duration;
+    const GameTime maxTime = (GameTime::max)();
     const std::chrono::milliseconds maxMilliseconds =
         std::chrono::duration_cast<std::chrono::milliseconds>(maxTime);
-    if (!(fields >> word >> stats.mistakeCount >> stats.firstKeyCount >> milliseconds >> stats.perfectStreak)) {
+    // 每行先读单词和四项统计数据，后面才是出错位置和次数。
+    fields >> word >> stats.mistakeCount >> stats.firstKeyCount;
+    fields >> milliseconds >> stats.perfectStreak;
+    if (!fields) {
         return false;
     }
     if ((milliseconds < 0) || (milliseconds > maxMilliseconds.count())) {
         return false;
     }
-    stats.firstKeyTotal = std::chrono::duration_cast<std::chrono::steady_clock::duration>(
-        std::chrono::milliseconds(milliseconds));
+    const std::chrono::milliseconds elapsed(milliseconds);
+    stats.firstKeyTotal = std::chrono::duration_cast<GameTime>(elapsed);
 
-    while (fields >> std::ws && !fields.eof()) {
+    while (true) {
+        fields >> std::ws;  // 跳过空格和制表符
+        if (fields.eof()) {
+            break;
+        }
+
         int position;
         int count;
-        if (!(fields >> position >> count)) {
+        fields >> position >> count;
+        if (!fields) {
             return false;
         }
-        const bool inserted = stats.mistakesByPosition.emplace(position, count).second;
-        if (!inserted) {
+        // 同一个位置不能在一行中重复出现。
+        if (stats.mistakesByPosition.count(position) > 0) {
             return false;
         }
+        stats.mistakesByPosition[position] = count;
     }
 
     std::wstring key(word.begin(), word.end());
     if (!validRecord(key, stats)) {
         return false;
     }
-    return records.emplace(std::move(key), std::move(stats)).second;
+    if (records.count(key) > 0) {
+        return false;
+    }
+    records[key] = stats;
+    return true;
 }
 
 } // namespace word_practice_storage_detail
@@ -90,16 +118,18 @@ inline bool readRecord(const std::string& line, WordPracticeRecords& records) {
 class WordPracticeStore {
 public:
     WordPracticeStore(const WordBank& bank, int bankIndex) {
-        if (bankIndex < 0 || bankIndex > kWordBankCount) {
+        if ((bankIndex < 0) || (bankIndex > kWordBankCount)) {
             return;
         }
+
+        // 先问 Windows 路径需要多少空间，再读取当前用户的本地数据目录。
         const DWORD required = GetEnvironmentVariableW(L"LOCALAPPDATA", nullptr, 0);
         if (required == 0) {
             return;
         }
         std::wstring directory(required, L'\0');
         const DWORD size = GetEnvironmentVariableW(L"LOCALAPPDATA", &directory[0], required);
-        if (size == 0 || size >= required) {
+        if ((size == 0) || (size >= required)) {
             return;
         }
         directory.resize(size);
@@ -107,14 +137,19 @@ public:
 
         std::wstring bankId;
         if (bankIndex == kWordBankCount) {
-            bankId = std::wstring(L"file-") + bank.name;
+            bankId = L"file-";
+            bankId += bank.name;
         } else {
             bankId = L"bank-" + std::to_wstring(bankIndex);
         }
         path_ = directory + L"\\practice-" + bankId + L".tsv";
-        if (!CreateDirectoryW(directory.data(), nullptr) && GetLastError() != ERROR_ALREADY_EXISTS) {
-            return;
+        if (!CreateDirectoryW(directory.data(), nullptr)) {
+            if (GetLastError() != ERROR_ALREADY_EXISTS) {
+                return;
+            }
         }
+
+        // 独占打开锁文件，防止两个游戏窗口同时覆盖同一份存档。
         const std::wstring lockPath = path_ + L".lock";
         lock_ = CreateFileW(lockPath.data(), GENERIC_READ | GENERIC_WRITE, 0, nullptr,
                             OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
@@ -157,16 +192,20 @@ public:
             }
             return writable_;
         }
-        if (attributes & FILE_ATTRIBUTE_DIRECTORY) {
+        if ((attributes & FILE_ATTRIBUTE_DIRECTORY) != 0) {
             return false;
         }
 
         std::ifstream file(path_.data(), std::ios::binary);
         std::string line;
-        if (!std::getline(file, line) || line != word_practice_storage_detail::fileVersion) {
+        if (!std::getline(file, line)) {
+            return false;
+        }
+        if (line != word_practice_storage_detail::fileVersion) {
             return false;
         }
 
+        // 暂时存放读取结果，全部通过检查后再替换原记录。
         WordPracticeRecords loaded;
         while (std::getline(file, line)) {
             if (!word_practice_storage_detail::readRecord(line, loaded)) {
@@ -188,8 +227,9 @@ public:
         if (!writable_) {
             return false;
         }
-        for (const auto& entry : records) {
-            if (!word_practice_storage_detail::validRecord(entry.first, entry.second)) {
+        WordPracticeRecords::const_iterator entry;
+        for (entry = records.begin(); entry != records.end(); ++entry) {
+            if (!word_practice_storage_detail::validRecord(entry->first, entry->second)) {
                 return false;
             }
         }
@@ -198,20 +238,34 @@ public:
         std::ofstream file(temporary.data(), std::ios::binary | std::ios::trunc);
         file.imbue(std::locale::classic());
         file << word_practice_storage_detail::fileVersion << '\n';
-        for (const auto& entry : records) {
-            const WordPracticeStats& stats = entry.second;
-            const std::chrono::milliseconds elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(stats.firstKeyTotal);
-            file << std::string(entry.first.begin(), entry.first.end()) << '\t' << stats.mistakeCount << '\t'
-                 << stats.firstKeyCount << '\t' << elapsed.count() << '\t' << stats.perfectStreak;
-            for (const auto& mistake : stats.mistakesByPosition) {
-                file << '\t' << mistake.first << '\t' << mistake.second;
+        for (entry = records.begin(); entry != records.end(); ++entry) {
+            const WordPracticeStats& stats = entry->second;
+            const std::chrono::milliseconds elapsed =
+                std::chrono::duration_cast<std::chrono::milliseconds>(stats.firstKeyTotal);
+
+            // 单词已经检查过，只含小写英文字母。
+            const std::string word(entry->first.begin(), entry->first.end());
+            file << word;
+            file << '\t' << stats.mistakeCount;
+            file << '\t' << stats.firstKeyCount;
+            file << '\t' << elapsed.count();
+            file << '\t' << stats.perfectStreak;
+
+            const std::map<int, int>& mistakes = stats.mistakesByPosition;
+            std::map<int, int>::const_iterator it;
+            for (it = mistakes.begin(); it != mistakes.end(); ++it) {
+                file << '\t' << it->first << '\t' << it->second;
             }
             file << '\n';
         }
         file.close();
 
-        if (file && MoveFileExW(temporary.data(), path_.data(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
-            return true;
+        // 临时文件写入和关闭都成功后，才替换原来的存档。
+        if (file) {
+            const DWORD flags = MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH;
+            if (MoveFileExW(temporary.data(), path_.data(), flags)) {
+                return true;
+            }
         }
         DeleteFileW(temporary.data());
         return false;
