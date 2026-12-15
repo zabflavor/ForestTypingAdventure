@@ -735,7 +735,7 @@ SessionAction playSession(GameArt& art, const WordBank& wordBank, int bankIndex,
         }
     };
 
-    const WordPracticeStore practiceStore(wordBank, bankIndex);
+    WordPracticeStore practiceStore(wordBank, bankIndex);
     SessionReport report;
     WordPracticeRecords practiceStats;
     const bool practiceCanSave = practiceStore.load(practiceStats);

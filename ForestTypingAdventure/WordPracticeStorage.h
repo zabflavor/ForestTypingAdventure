@@ -142,7 +142,7 @@ public:
         } else {
             bankId = L"bank-" + std::to_wstring(bankIndex);
         }
-        path_ = directory + L"\\practice-" + bankId + L".tsv";
+        filePath = directory + L"\\practice-" + bankId + L".tsv";
         if (!CreateDirectoryW(directory.data(), nullptr)) {
             if (GetLastError() != ERROR_ALREADY_EXISTS) {
                 return;
@@ -150,14 +150,14 @@ public:
         }
 
         // 独占打开锁文件，防止两个游戏窗口同时覆盖同一份存档。
-        const std::wstring lockPath = path_ + L".lock";
-        lock_ = CreateFileW(lockPath.data(), GENERIC_READ | GENERIC_WRITE, 0, nullptr,
+        const std::wstring lockPath = filePath + L".lock";
+        fileLock = CreateFileW(lockPath.data(), GENERIC_READ | GENERIC_WRITE, 0, nullptr,
                             OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
     }
 
     ~WordPracticeStore() {
         if (holdsBankLock()) {
-            CloseHandle(lock_);
+            CloseHandle(fileLock);
         }
     }
 
@@ -165,38 +165,38 @@ public:
     WordPracticeStore& operator=(const WordPracticeStore&) = delete;
 
     std::wstring historyPath(bool listening) const {
-        if (path_.empty()) {
+        if (filePath.empty()) {
             return L"";
         }
         if (listening) {
-            return path_ + L".listening-history.tsv";
+            return filePath + L".listening-history.tsv";
         }
-        return path_ + L".chinese-history.tsv";
+        return filePath + L".chinese-history.tsv";
     }
 
     bool holdsBankLock() const {
-        return (lock_ != INVALID_HANDLE_VALUE);
+        return (fileLock != INVALID_HANDLE_VALUE);
     }
 
-    bool load(WordPracticeRecords& records) const {
-        writable_ = false;
-        if (path_.empty()) {
+    bool load(WordPracticeRecords& records) {
+        canSave = false;
+        if (filePath.empty()) {
             return false;
         }
 
-        const DWORD attributes = GetFileAttributesW(path_.data());
+        const DWORD attributes = GetFileAttributesW(filePath.data());
         if (attributes == INVALID_FILE_ATTRIBUTES) {
             if ((GetLastError() == ERROR_FILE_NOT_FOUND) && holdsBankLock()) {
                 records.clear();
-                writable_ = true;
+                canSave = true;
             }
-            return writable_;
+            return canSave;
         }
         if ((attributes & FILE_ATTRIBUTE_DIRECTORY) != 0) {
             return false;
         }
 
-        std::ifstream file(path_.data(), std::ios::binary);
+        std::ifstream file(filePath.data(), std::ios::binary);
         std::string line;
         if (!std::getline(file, line)) {
             return false;
@@ -219,12 +219,12 @@ public:
         // 有效记录可以用于选词。只有持锁且文件可写时才允许保存。
         records.swap(loaded);
         const bool readOnly = ((attributes & FILE_ATTRIBUTE_READONLY) != 0);
-        writable_ = (holdsBankLock() && !readOnly);
-        return writable_;
+        canSave = (holdsBankLock() && !readOnly);
+        return canSave;
     }
 
     bool save(const WordPracticeRecords& records) const {
-        if (!writable_) {
+        if (!canSave) {
             return false;
         }
         WordPracticeRecords::const_iterator entry;
@@ -234,7 +234,7 @@ public:
             }
         }
 
-        const std::wstring temporary = path_ + L".tmp";
+        const std::wstring temporary = filePath + L".tmp";
         std::ofstream file(temporary.data(), std::ios::binary | std::ios::trunc);
         file.imbue(std::locale::classic());
         file << word_practice_storage_detail::fileVersion << '\n';
@@ -263,7 +263,7 @@ public:
         // 临时文件写入和关闭都成功后，才替换原来的存档。
         if (file) {
             const DWORD flags = MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH;
-            if (MoveFileExW(temporary.data(), path_.data(), flags)) {
+            if (MoveFileExW(temporary.data(), filePath.data(), flags)) {
                 return true;
             }
         }
@@ -272,7 +272,7 @@ public:
     }
 
 private:
-    std::wstring path_;
-    HANDLE lock_ = INVALID_HANDLE_VALUE;
-    mutable bool writable_ = false;
+    std::wstring filePath; // 存档文件路径
+    HANDLE fileLock = INVALID_HANDLE_VALUE; // 防止多个游戏同时写入存档
+    bool canSave = false; // 是否允许保存
 };
