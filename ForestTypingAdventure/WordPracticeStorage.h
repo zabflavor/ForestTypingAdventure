@@ -106,7 +106,7 @@ inline bool readRecord(const std::string& line, WordPracticeRecords& records) {
     if (!validRecord(key, stats)) {
         return false;
     }
-    if (records.count(key) > 0) {
+    if (records.count(key) == 1) {
         return false;
     }
     records[key] = stats;
