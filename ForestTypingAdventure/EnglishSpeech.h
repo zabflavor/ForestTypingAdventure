@@ -21,10 +21,13 @@ public:
         // 只有本对象成功初始化 COM，析构时才需要配对清理。
         if (!mustUninitializeCom) {
             const HRESULT initialized = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-            if ((FAILED(initialized)) && (initialized != RPC_E_CHANGED_MODE)) {
+            if (SUCCEEDED(initialized)) {
+                mustUninitializeCom = true;
+            }
+            else if (initialized != RPC_E_CHANGED_MODE) {
                 return false;
             }
-            mustUninitializeCom = SUCCEEDED(initialized);
+            // 如果线程已使用另一种 COM 模式，继续尝试朗读，无需本对象清理。
         }
 
         // 创建朗读器，找到支持英语的声音后才保存它。
@@ -57,16 +60,20 @@ public:
         Microsoft::WRL::ComPtr<ISpObjectToken> token;
         ULONG count = 0;
         while (true) {
-            result = voices->Next(1, token.ReleaseAndGetAddressOf(), &count);
+            // 先释放上一个声音的引用，再接收下一个声音。
+            token.Reset();
+            result = voices->Next(1, token.GetAddressOf(), &count);
             if (result != S_OK) {
                 break;
             }
-            if (isEnglishVoice(token.Get())) {
-                result = reader->SetVoice(token.Get());
-                if (SUCCEEDED(result)) {
-                    voice.Swap(reader);
-                    return true;
-                }
+            if (!isEnglishVoice(token.Get())) {
+                continue;
+            }
+
+            result = reader->SetVoice(token.Get());
+            if (SUCCEEDED(result)) {
+                voice.Swap(reader);
+                return true;
             }
         }
         return false;
@@ -114,12 +121,14 @@ private:
     // Language 里可以有多个十六进制语言编号，例如 804;409。
     static bool isEnglishVoice(ISpObjectToken* token) {
         Microsoft::WRL::ComPtr<ISpDataKey> attributes;
+        // Attributes 是 Windows 用来存放语音属性的子项名。
         HRESULT result = token->OpenKey(L"Attributes", attributes.GetAddressOf());
         if (FAILED(result)) {
             return false;
         }
 
         wchar_t* languages = nullptr;
+        // Language 是属性中保存语言编号的字段名。
         result = attributes->GetStringValue(L"Language", &languages);
         if (FAILED(result)) {
             return false;
@@ -130,7 +139,9 @@ private:
         while (*entry != L'\0') {
             wchar_t* end = nullptr;
             const unsigned long language = std::wcstoul(entry, &end, 16);
-            if ((end != entry) && (PRIMARYLANGID(language) == LANG_ENGLISH)) {
+            const bool hasNumber = (end != entry);
+            const bool isEnglish = (PRIMARYLANGID(language) == LANG_ENGLISH);
+            if (hasNumber && isEnglish) {
                 english = true;
                 break;
             }
