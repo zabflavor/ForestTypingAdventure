@@ -14,6 +14,7 @@ struct ImportedWord {
 };
 
 struct WordBankImport {
+    std::wstring fileName;
     std::vector<ImportedWord> words;
     std::vector<int> invalidLines;
     bool readError = false;
