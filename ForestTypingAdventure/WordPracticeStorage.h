@@ -3,7 +3,6 @@
 #include <windows.h>
 
 #include <chrono>
-#include <cstddef>
 #include <cstdint>
 #include <fstream>
 #include <locale>
@@ -15,24 +14,26 @@
 
 namespace word_practice_storage_detail {
 
-constexpr char fileVersion[] = "ForestTypingAdventure-practice-1";
+const char fileVersion[] = "ForestTypingAdventure-practice-1";
+
+// 按低字节、高字节的顺序计算哈希，保留每个字段末尾的空字符。
+inline void addField(std::uint64_t& hash, const wchar_t* text) {
+    while (true) {
+        const std::uint16_t unit = static_cast<std::uint16_t>(*text);
+        hash = (hash ^ (unit & 0xff)) * 1099511628211ULL;
+        hash = (hash ^ (unit >> 8)) * 1099511628211ULL;
+        if (*text == L'\0') {
+            break;
+        }
+        ++text;
+    }
+}
 
 inline std::wstring customBankId(const WordBank& bank) {
     std::uint64_t hash = 14695981039346656037ULL;
-    auto addField = [&hash](const wchar_t* text) {
-        // Hash the UTF-16 code units in a fixed byte order, including each field terminator.
-        for (const wchar_t* p = text;; ++p) {
-            const auto unit = static_cast<std::uint16_t>(*p);
-            hash = (hash ^ (unit & 0xff)) * 1099511628211ULL;
-            hash = (hash ^ (unit >> 8)) * 1099511628211ULL;
-            if (*p == L'\0') {
-                break;
-            }
-        }
-    };
     for (int i = 0; i < bank.count; ++i) {
-        addField(bank.words[i].chinese);
-        addField(bank.words[i].english);
+        addField(hash, bank.words[i].chinese);
+        addField(hash, bank.words[i].english);
     }
 
     std::wstring hex(16, L'0');
@@ -44,13 +45,26 @@ inline std::wstring customBankId(const WordBank& bank) {
 }
 
 inline bool validRecord(const std::wstring& word, const WordPracticeStats& stats) {
-    if (word.empty() || word.find_first_not_of(L"abcdefghijklmnopqrstuvwxyz") != std::wstring::npos ||
-        stats.mistakeCount < 0 || stats.firstKeyCount < 0 || stats.perfectStreak < 0 ||
-        stats.perfectStreak > stats.firstKeyCount || stats.firstKeyTotal.count() < 0 ||
-        (stats.firstKeyCount == 0 && stats.firstKeyTotal.count() != 0)) {
+    if (word.empty()) {
+        return false;
+    }
+    for (wchar_t ch : word) {
+        if ((ch < L'a') || (ch > L'z')) {
+            return false;
+        }
+    }
+
+    if ((stats.mistakeCount < 0) || (stats.firstKeyCount < 0) || (stats.perfectStreak < 0)) {
+        return false;
+    }
+    if ((stats.perfectStreak > stats.firstKeyCount) || (stats.firstKeyTotal.count() < 0)) {
+        return false;
+    }
+    if ((stats.firstKeyCount == 0) && (stats.firstKeyTotal.count() != 0)) {
         return false;
     }
 
+    // 每个位置的错误次数相加必须等于总错误次数。
     int remaining = stats.mistakeCount;
     for (const auto& mistake : stats.mistakesByPosition) {
         if (mistake.first <= 0 || static_cast<unsigned int>(mistake.first) > word.size() ||
@@ -59,7 +73,7 @@ inline bool validRecord(const std::wstring& word, const WordPracticeStats& stats
         }
         remaining -= mistake.second;
     }
-    return remaining == 0;
+    return (remaining == 0);
 }
 
 inline bool readRecord(const std::string& line, WordPracticeRecords& records) {
@@ -68,10 +82,13 @@ inline bool readRecord(const std::string& line, WordPracticeRecords& records) {
     std::string word;
     WordPracticeStats stats;
     std::int64_t milliseconds;
-    const auto maxMilliseconds = std::chrono::duration_cast<std::chrono::milliseconds>(
-        (std::chrono::steady_clock::duration::max)()).count();
-    if (!(fields >> word >> stats.mistakeCount >> stats.firstKeyCount >> milliseconds >> stats.perfectStreak) ||
-        milliseconds < 0 || milliseconds > maxMilliseconds) {
+    const std::chrono::steady_clock::duration maxTime = (std::chrono::steady_clock::duration::max)();
+    const std::chrono::milliseconds maxMilliseconds =
+        std::chrono::duration_cast<std::chrono::milliseconds>(maxTime);
+    if (!(fields >> word >> stats.mistakeCount >> stats.firstKeyCount >> milliseconds >> stats.perfectStreak)) {
+        return false;
+    }
+    if ((milliseconds < 0) || (milliseconds > maxMilliseconds.count())) {
         return false;
     }
     stats.firstKeyTotal = std::chrono::duration_cast<std::chrono::steady_clock::duration>(
@@ -80,13 +97,20 @@ inline bool readRecord(const std::string& line, WordPracticeRecords& records) {
     while (fields >> std::ws && !fields.eof()) {
         int position;
         int count;
-        if (!(fields >> position >> count) || !stats.mistakesByPosition.emplace(position, count).second) {
+        if (!(fields >> position >> count)) {
+            return false;
+        }
+        const bool inserted = stats.mistakesByPosition.emplace(position, count).second;
+        if (!inserted) {
             return false;
         }
     }
 
     std::wstring key(word.begin(), word.end());
-    return validRecord(key, stats) && records.emplace(std::move(key), std::move(stats)).second;
+    if (!validRecord(key, stats)) {
+        return false;
+    }
+    return records.emplace(std::move(key), std::move(stats)).second;
 }
 
 } // namespace word_practice_storage_detail
@@ -109,9 +133,12 @@ public:
         directory.resize(size);
         directory += L"\\ForestTypingAdventure";
 
-        const std::wstring bankId = bankIndex == kWordBankCount
-            ? L"custom-" + word_practice_storage_detail::customBankId(bank)
-            : L"bank-" + std::to_wstring(bankIndex);
+        std::wstring bankId;
+        if (bankIndex == kWordBankCount) {
+            bankId = L"custom-" + word_practice_storage_detail::customBankId(bank);
+        } else {
+            bankId = L"bank-" + std::to_wstring(bankIndex);
+        }
         path_ = directory + L"\\practice-" + bankId + L".tsv";
         if (!CreateDirectoryW(directory.data(), nullptr) && GetLastError() != ERROR_ALREADY_EXISTS) {
             return;
@@ -122,7 +149,7 @@ public:
     }
 
     ~WordPracticeStore() {
-        if (lock_ != INVALID_HANDLE_VALUE) {
+        if (holdsBankLock()) {
             CloseHandle(lock_);
         }
     }
@@ -132,9 +159,12 @@ public:
 
     std::wstring historyPath(bool listening) const {
         if (path_.empty()) {
-            return {};
+            return L"";
         }
-        return path_ + (listening ? L".listening-history.tsv" : L".chinese-history.tsv");
+        if (listening) {
+            return path_ + L".listening-history.tsv";
+        }
+        return path_ + L".chinese-history.tsv";
     }
 
     bool holdsBankLock() const {
@@ -149,7 +179,7 @@ public:
 
         const DWORD attributes = GetFileAttributesW(path_.data());
         if (attributes == INVALID_FILE_ATTRIBUTES) {
-            if (GetLastError() == ERROR_FILE_NOT_FOUND && lock_ != INVALID_HANDLE_VALUE) {
+            if ((GetLastError() == ERROR_FILE_NOT_FOUND) && holdsBankLock()) {
                 records.clear();
                 writable_ = true;
             }
@@ -175,8 +205,10 @@ public:
             return false;
         }
 
+        // 有效记录可以用于选词。只有持锁且文件可写时才允许保存。
         records.swap(loaded);
-        writable_ = lock_ != INVALID_HANDLE_VALUE && !(attributes & FILE_ATTRIBUTE_READONLY);
+        const bool readOnly = ((attributes & FILE_ATTRIBUTE_READONLY) != 0);
+        writable_ = (holdsBankLock() && !readOnly);
         return writable_;
     }
 
@@ -195,10 +227,10 @@ public:
         file.imbue(std::locale::classic());
         file << word_practice_storage_detail::fileVersion << '\n';
         for (const auto& entry : records) {
-            const auto& stats = entry.second;
-            const auto milliseconds = std::chrono::duration_cast<std::chrono::milliseconds>(stats.firstKeyTotal).count();
+            const WordPracticeStats& stats = entry.second;
+            const std::chrono::milliseconds elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(stats.firstKeyTotal);
             file << std::string(entry.first.begin(), entry.first.end()) << '\t' << stats.mistakeCount << '\t'
-                 << stats.firstKeyCount << '\t' << milliseconds << '\t' << stats.perfectStreak;
+                 << stats.firstKeyCount << '\t' << elapsed.count() << '\t' << stats.perfectStreak;
             for (const auto& mistake : stats.mistakesByPosition) {
                 file << '\t' << mistake.first << '\t' << mistake.second;
             }
