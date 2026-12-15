@@ -65,23 +65,23 @@ inline bool readRecord(const std::string& line, WordPracticeRecords& records) {
     fields.imbue(std::locale::classic());
     std::string word;
     WordPracticeStats stats;
-    std::int64_t milliseconds;
-    // 先检查毫秒数能否安全转换为游戏计时器的时间单位。
-    using GameTime = std::chrono::steady_clock::duration;
-    const GameTime maxTime = (GameTime::max)();
-    const std::chrono::milliseconds maxMilliseconds =
-        std::chrono::duration_cast<std::chrono::milliseconds>(maxTime);
+    std::int64_t totalMilliseconds;
     // 每行先读单词和四项统计数据，后面才是出错位置和次数。
     fields >> word >> stats.mistakeCount >> stats.firstKeyCount;
-    fields >> milliseconds >> stats.perfectStreak;
+    fields >> totalMilliseconds >> stats.perfectStreak;
     if (!fields) {
         return false;
     }
-    if ((milliseconds < 0) || (milliseconds > maxMilliseconds.count())) {
+
+    // Visual Studio 的 steady_clock 用 64 位有符号整数记录纳秒。
+    const int nanosecondsPerMillisecond = 1000000;
+    const std::int64_t maxMilliseconds = INT64_MAX / nanosecondsPerMillisecond;
+    if ((totalMilliseconds < 0) || (totalMilliseconds > maxMilliseconds)) {
         return false;
     }
-    const std::chrono::milliseconds elapsed(milliseconds);
-    stats.firstKeyTotal = std::chrono::duration_cast<GameTime>(elapsed);
+
+    // 存档里记录的是毫秒，赋值时会自动换算成游戏计时单位。
+    stats.firstKeyTotal = std::chrono::milliseconds(totalMilliseconds);
 
     while (true) {
         fields >> std::ws;  // 跳过空格和制表符
