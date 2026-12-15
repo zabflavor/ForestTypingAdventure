@@ -553,6 +553,8 @@ bool importWordBank(WordBankImport& result) {
 
     std::ifstream file(path, std::ios::binary);
     result = readWordBank(file);
+    // nFileOffset 是文件名在完整路径中的起始下标。
+    result.fileName = &path[dialog.nFileOffset];
     return true;
 }
 
@@ -1407,7 +1409,7 @@ int main() {
                 importedViews.push_back({word.chinese.data(), word.english.data()});
             }
         }
-        const WordBank customBank{L"自定义词库", importedViews.data(), static_cast<int>(importedViews.size())};
+        const WordBank customBank{imported.fileName.data(), importedViews.data(), static_cast<int>(importedViews.size())};
         const WordBank& wordBank = bankIndex == kWordBankCount ? customBank : kWordBanks[bankIndex];
         if (key == 'H') {
             const WordPracticeStore store(wordBank, bankIndex);

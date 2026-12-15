@@ -16,34 +16,6 @@ namespace word_practice_storage_detail {
 
 const char fileVersion[] = "ForestTypingAdventure-practice-1";
 
-// 按低字节、高字节的顺序计算哈希，保留每个字段末尾的空字符。
-inline void addField(std::uint64_t& hash, const wchar_t* text) {
-    while (true) {
-        const std::uint16_t unit = static_cast<std::uint16_t>(*text);
-        hash = (hash ^ (unit & 0xff)) * 1099511628211ULL;
-        hash = (hash ^ (unit >> 8)) * 1099511628211ULL;
-        if (*text == L'\0') {
-            break;
-        }
-        ++text;
-    }
-}
-
-inline std::wstring customBankId(const WordBank& bank) {
-    std::uint64_t hash = 14695981039346656037ULL;
-    for (int i = 0; i < bank.count; ++i) {
-        addField(hash, bank.words[i].chinese);
-        addField(hash, bank.words[i].english);
-    }
-
-    std::wstring hex(16, L'0');
-    for (int i = 15; i >= 0; --i) {
-        hex[i] = L"0123456789abcdef"[hash & 0xf];
-        hash >>= 4;
-    }
-    return hex;
-}
-
 inline bool validRecord(const std::wstring& word, const WordPracticeStats& stats) {
     if (word.empty()) {
         return false;
@@ -135,7 +107,7 @@ public:
 
         std::wstring bankId;
         if (bankIndex == kWordBankCount) {
-            bankId = L"custom-" + word_practice_storage_detail::customBankId(bank);
+            bankId = std::wstring(L"file-") + bank.name;
         } else {
             bankId = L"bank-" + std::to_wstring(bankIndex);
         }
