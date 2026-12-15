@@ -8,30 +8,6 @@
 #pragma comment(lib, "Ole32.lib")
 #pragma comment(lib, "Sapi.lib")
 
-// SAPI 的 Language 属性由分号分隔，保存十六进制语言 ID。
-inline bool isEnglishVoice(ISpObjectToken* token) {
-    Microsoft::WRL::ComPtr<ISpDataKey> attributes;
-    wchar_t* languages = nullptr;
-    if (FAILED(token->OpenKey(L"Attributes", attributes.GetAddressOf())) ||
-        FAILED(attributes->GetStringValue(L"Language", &languages))) {
-        return false;
-    }
-    bool english = false;
-    const wchar_t* entry = languages;
-    while ((*entry != L'\0') && !english) {
-        wchar_t* end = nullptr;
-        const unsigned long language = std::wcstoul(entry, &end, 16);
-        english = (end != entry) && (PRIMARYLANGID(language) == LANG_ENGLISH);
-        const wchar_t* separator = std::wcschr(entry, L';');
-        if (separator == nullptr) {
-            break;
-        }
-        entry = separator + 1;
-    }
-    CoTaskMemFree(languages);
-    return english;
-}
-
 class EnglishSpeech {
 public:
     EnglishSpeech() = default;
@@ -39,67 +15,137 @@ public:
     EnglishSpeech& operator=(const EnglishSpeech&) = delete;
 
     bool open() {
-        if (voice_) {
+        if (voice) {
             return true;
         }
-        if (!comInitialized_) {
+        // 只有本对象成功初始化 COM，析构时才需要配对清理。
+        if (!mustUninitializeCom) {
             const HRESULT initialized = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-            if (FAILED(initialized) && (initialized != RPC_E_CHANGED_MODE)) {
+            if ((FAILED(initialized)) && (initialized != RPC_E_CHANGED_MODE)) {
                 return false;
             }
-            comInitialized_ = SUCCEEDED(initialized);
+            mustUninitializeCom = SUCCEEDED(initialized);
         }
-        Microsoft::WRL::ComPtr<ISpVoice> candidate;
-        Microsoft::WRL::ComPtr<ISpObjectTokenCategory> category;
-        Microsoft::WRL::ComPtr<IEnumSpObjectTokens> voices;
-        if (FAILED(CoCreateInstance(CLSID_SpVoice, nullptr, CLSCTX_INPROC_SERVER,
-                                    IID_PPV_ARGS(candidate.GetAddressOf()))) ||
-            FAILED(CoCreateInstance(CLSID_SpObjectTokenCategory, nullptr, CLSCTX_INPROC_SERVER,
-                                    IID_PPV_ARGS(category.GetAddressOf()))) ||
-            FAILED(category->SetId(SPCAT_VOICES, FALSE)) ||
-            FAILED(category->EnumTokens(nullptr, nullptr, voices.GetAddressOf()))) {
+
+        // 创建朗读器，找到支持英语的声音后才保存它。
+        Microsoft::WRL::ComPtr<ISpVoice> reader;
+        HRESULT result = CoCreateInstance(CLSID_SpVoice, nullptr, CLSCTX_INPROC_SERVER,
+                                          IID_PPV_ARGS(reader.GetAddressOf()));
+        if (FAILED(result)) {
             return false;
         }
+
+        // 获取电脑上安装的语音列表。
+        Microsoft::WRL::ComPtr<ISpObjectTokenCategory> category;
+        result = CoCreateInstance(CLSID_SpObjectTokenCategory, nullptr, CLSCTX_INPROC_SERVER,
+                                  IID_PPV_ARGS(category.GetAddressOf()));
+        if (FAILED(result)) {
+            return false;
+        }
+        result = category->SetId(SPCAT_VOICES, FALSE);
+        if (FAILED(result)) {
+            return false;
+        }
+
+        Microsoft::WRL::ComPtr<IEnumSpObjectTokens> voices;
+        result = category->EnumTokens(nullptr, nullptr, voices.GetAddressOf());
+        if (FAILED(result)) {
+            return false;
+        }
+
+        // 每次取一个声音。如果设置失败，继续试下一个。
         Microsoft::WRL::ComPtr<ISpObjectToken> token;
         ULONG count = 0;
-        while (voices->Next(1, token.ReleaseAndGetAddressOf(), &count) == S_OK) {
-            if (isEnglishVoice(token.Get()) && SUCCEEDED(candidate->SetVoice(token.Get()))) {
-                voice_.Swap(candidate);
-                return true;
+        while (true) {
+            result = voices->Next(1, token.ReleaseAndGetAddressOf(), &count);
+            if (result != S_OK) {
+                break;
+            }
+            if (isEnglishVoice(token.Get())) {
+                result = reader->SetVoice(token.Get());
+                if (SUCCEEDED(result)) {
+                    voice.Swap(reader);
+                    return true;
+                }
             }
         }
         return false;
     }
 
     bool speak(const wchar_t* word) {
-        return voice_ && SUCCEEDED(voice_->Speak(word, SPF_ASYNC | SPF_PURGEBEFORESPEAK | SPF_IS_NOT_XML, nullptr));
+        if (!voice) {
+            return false;
+        }
+        // 清除上一次朗读，异步朗读纯文本，让游戏继续刷新。
+        const DWORD flags = (SPF_ASYNC | SPF_PURGEBEFORESPEAK | SPF_IS_NOT_XML);
+        const HRESULT result = voice->Speak(word, flags, nullptr);
+        return SUCCEEDED(result);
     }
 
     HRESULT status() const {
-        const HRESULT done = voice_->WaitUntilDone(0);
+        // 等待时间为 0，只查询当前进度。
+        const HRESULT done = voice->WaitUntilDone(0);
         if (done != S_OK) {
             return done;
         }
         SPVOICESTATUS state{};
-        const HRESULT result = voice_->GetStatus(&state, nullptr);
-        return FAILED(result) ? result : state.hrLastResult;
+        const HRESULT result = voice->GetStatus(&state, nullptr);
+        if (FAILED(result)) {
+            return result;
+        }
+        return state.hrLastResult;
     }
 
     void stop() {
-        if (voice_) {
-            voice_->Speak(nullptr, SPF_ASYNC | SPF_PURGEBEFORESPEAK, nullptr);
+        if (voice) {
+            voice->Speak(nullptr, SPF_ASYNC | SPF_PURGEBEFORESPEAK, nullptr);
         }
     }
 
     ~EnglishSpeech() {
         stop();
-        voice_.Reset();
-        if (comInitialized_) {
+        voice.Reset();
+        if (mustUninitializeCom) {
             CoUninitialize();
         }
     }
 
 private:
-    Microsoft::WRL::ComPtr<ISpVoice> voice_;
-    bool comInitialized_ = false;
+    // Language 里可以有多个十六进制语言编号，例如 804;409。
+    static bool isEnglishVoice(ISpObjectToken* token) {
+        Microsoft::WRL::ComPtr<ISpDataKey> attributes;
+        HRESULT result = token->OpenKey(L"Attributes", attributes.GetAddressOf());
+        if (FAILED(result)) {
+            return false;
+        }
+
+        wchar_t* languages = nullptr;
+        result = attributes->GetStringValue(L"Language", &languages);
+        if (FAILED(result)) {
+            return false;
+        }
+
+        bool english = false;
+        const wchar_t* entry = languages;
+        while (*entry != L'\0') {
+            wchar_t* end = nullptr;
+            const unsigned long language = std::wcstoul(entry, &end, 16);
+            if ((end != entry) && (PRIMARYLANGID(language) == LANG_ENGLISH)) {
+                english = true;
+                break;
+            }
+
+            const wchar_t* separator = std::wcschr(entry, L';');
+            if (separator == nullptr) {
+                break;
+            }
+            entry = separator + 1;
+        }
+        // 即使提前找到英语，也要释放 Windows 分配的字符串。
+        CoTaskMemFree(languages);
+        return english;
+    }
+
+    Microsoft::WRL::ComPtr<ISpVoice> voice;
+    bool mustUninitializeCom = false;
 };
