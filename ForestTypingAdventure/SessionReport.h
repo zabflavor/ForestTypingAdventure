@@ -6,6 +6,7 @@
 #include <climits>
 #include <cmath>
 #include <iomanip>
+#include <utility>
 
 struct SessionTotals {
     int completed = 0;
@@ -64,7 +65,8 @@ struct SessionReport {
         ++totals.incorrect;
     }
 
-    using Entry = std::map<std::wstring, SessionWord>::value_type;
+    // first 是英文单词，second 是该单词本局的统计记录。
+    using Entry = std::pair<const std::wstring, SessionWord>;
 
     // 错得多的排在前面。错误次数相同时，反应慢的排在前面。
     static bool reviewFirst(const Entry* a, const Entry* b) {
