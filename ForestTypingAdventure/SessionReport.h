@@ -6,7 +6,6 @@
 #include <climits>
 #include <cmath>
 #include <iomanip>
-#include <limits>
 
 struct SessionTotals {
     int completed = 0;
@@ -157,8 +156,8 @@ inline bool appendSessionHistory(const WordPracticeStore& store, bool listening,
     std::ofstream out(temp.data(), std::ios::binary | std::ios::trunc);
     out.imbue(std::locale::classic());
     out << "ForestTypingAdventure-history-1\n";
-    // 保留足够的有效数字，让反应时间读回来时保持原值。
-    out << std::setprecision(std::numeric_limits<double>::max_digits10);
+    // 在 MSVC 中，17 位有效数字足以还原 double 类型的反应时间。
+    out << std::setprecision(17);
     for (int i = 0; i < static_cast<int>(history.size()); ++i) {
         const SessionTotals& t = history[i];
         out << t.completed << '\t' << t.correct << '\t' << t.incorrect << '\t' << t.reactions << '\t'
