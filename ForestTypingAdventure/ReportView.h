@@ -17,11 +17,23 @@ inline void reportText(int x, int y, const std::wstring& text) {
 }
 
 inline std::wstring reportMetrics(const SessionTotals& totals) {
-    const bool typed = ((totals.correct > 0) || (totals.incorrect > 0));
-    return L"完成 " + std::to_wstring(totals.completed) + L" 词    正确 " + std::to_wstring(totals.correct)
-        + L" 键    错误 " + std::to_wstring(totals.incorrect) + L" 键    正确率 "
-        + (typed ? (reportNumber(totals.accuracy()) + L"%") : L"—") + L"    平均首键 "
-        + ((totals.reactions > 0) ? (reportNumber(totals.averageReaction()) + L" 秒") : L"—");
+    std::wstring text = L"完成 " + std::to_wstring(totals.completed);
+    text += L" 词    正确 " + std::to_wstring(totals.correct);
+    text += L" 键    错误 " + std::to_wstring(totals.incorrect);
+    text += L" 键    正确率 ";
+    if ((totals.correct > 0) || (totals.incorrect > 0)) {
+        text += reportNumber(totals.accuracy()) + L"%";
+    } else {
+        text += L"—";
+    }
+
+    text += L"    平均首键 ";
+    if (totals.reactions > 0) {
+        text += reportNumber(totals.averageReaction()) + L" 秒";
+    } else {
+        text += L"—";
+    }
+    return text;
 }
 
 inline void drawReportPanel() {
@@ -37,41 +49,75 @@ inline void showSessionHistory(const WordPracticeStore& store, const WordBank& b
     const bool loaded = readSessionHistory(store.historyPath(listening), history);
     const int perPage = 8;
     const int count = static_cast<int>(history.size());
-    const int lastPage = (count > 0) ? ((count - 1) / perPage) : 0;
+    int lastPage = 0;
+    if (count > 0) {
+        lastPage = (count - 1) / perPage;
+    }
     int page = lastPage;
-    for (;;) {
+    std::wstring title = L"成长曲线    ";
+    title += bank.name;
+    if (listening) {
+        title += L"    听音拼写";
+    } else {
+        title += L"    看中文";
+    }
+
+    while (true) {
         drawReportPanel();
-        reportText(145, 115, std::wstring(L"成长曲线    ") + bank.name + (listening ? L"    听音拼写" : L"    看中文"));
+        reportText(145, 115, title);
         if (!loaded) {
             reportText(145, 240, L"历史记录读取失败，请检查存档文件和目录权限。");
         } else if (history.empty()) {
             reportText(145, 240, L"本词库和提示模式还没有已结算的对局。");
         } else {
-            const int start = (std::min)(page * perPage, (std::max)(0, count - perPage));
-            const int end = (std::min)(count, start + perPage);
+            // 末页不足一页时，向前补足最近的对局。
+            int start = page * perPage;
+            if ((count - start) < perPage) {
+                start = count - perPage;
+                if (start < 0) {
+                    start = 0;
+                }
+            }
+            int end = count;
+            if ((count - start) > perPage) {
+                end = start + perPage;
+            }
             // 每幅图有自己的纵轴；空输入局显示空点位，不计成 0% 或 0 秒。
             for (int chart = 0; chart < 2; ++chart) {
                 const int top = 196 + chart * 165;
-                double scale = (chart == 0) ? 100.0 : 1.0;
-                if (chart == 1) {
+                double scale = 100.0;
+                COLORREF color = RGB(255, 219, 105);
+                if (chart == 0) {
+                    reportText(145, top - 35, L"正确率（0–100%）");
+                } else {
+                    color = RGB(116, 224, 193);
+                    scale = 1.0;
                     for (int i = start; i < end; ++i) {
-                        scale = (std::max)(scale, history[i].averageReaction());
+                        const double seconds = history[i].averageReaction();
+                        if (seconds > scale) {
+                            scale = seconds;
+                        }
                     }
+                    reportText(145, top - 35, L"平均首键反应（0–" + reportNumber(scale) + L" 秒）");
                 }
-                reportText(145, top - 35, (chart == 0) ? L"正确率（0–100%）" :
-                    (L"平均首键反应（0–" + reportNumber(scale) + L" 秒）"));
-                const COLORREF color = (chart == 0) ? RGB(255, 219, 105) : RGB(116, 224, 193);
                 setlinecolor(RGB(130, 145, 133));
                 line(188, top + 96, 1110, top + 96);
                 bool previous = false;
                 int previousX = 0;
                 int previousY = 0;
                 for (int i = start; i < end; ++i) {
-                    const auto& t = history[i];
+                    const SessionTotals& t = history[i];
                     const int x = 210 + (i - start) * 122;
-                    const bool valid = (chart == 0) ? ((t.correct > 0) || (t.incorrect > 0)) : (t.reactions > 0);
+                    bool valid;
+                    double value;
+                    if (chart == 0) {
+                        valid = ((t.correct > 0) || (t.incorrect > 0));
+                        value = t.accuracy();
+                    } else {
+                        valid = (t.reactions > 0);
+                        value = t.averageReaction();
+                    }
                     if (valid) {
-                        const double value = (chart == 0) ? t.accuracy() : t.averageReaction();
                         const int y = top + 96 - static_cast<int>(value / scale * 80.0);
                         setlinecolor(color);
                         setfillcolor(color);
@@ -110,22 +156,29 @@ inline int showSessionResult(const wchar_t* result, const std::wstring& score,
                              const SessionReport& report, const WordPracticeStore& store,
                              const WordBank& bank, bool listening) {
     const bool saved = appendSessionHistory(store, listening, report.totals);
-    const auto review = report.reviewOrder();
+    const std::vector<const SessionReport::Entry*> review = report.reviewOrder();
     const int reviewCount = static_cast<int>(review.size());
     // 按每个易错位置列行，长词和多次错误仍可翻页查看。
     std::vector<std::wstring> mistakes;
     for (int i = 0; i < reviewCount; ++i) {
-        const auto* entry = review[i];
-        for (const auto& pos : entry->second.positions) {
-            mistakes.push_back(L"第 " + std::to_wstring(pos.first) + L" 位（" + entry->first[pos.first - 1]
-                + L"）    错 " + std::to_wstring(pos.second) + L" 次    " + entry->first);
+        const SessionReport::Entry* entry = review[i];
+        const std::map<int, int>& positions = entry->second.positions;
+        std::map<int, int>::const_iterator it;
+        for (it = positions.begin(); it != positions.end(); ++it) {
+            const int position = it->first;
+            const int errors = it->second;
+            mistakes.push_back(L"第 " + std::to_wstring(position) + L" 位（" + entry->first[position - 1]
+                + L"）    错 " + std::to_wstring(errors) + L" 次    " + entry->first);
         }
     }
     const int rows = 4;
-    const auto last = mistakes.empty() ? 0 : ((mistakes.size() - 1) / rows);
+    unsigned long long last = 0;
+    if (!mistakes.empty()) {
+        last = (mistakes.size() - 1) / rows;
+    }
     unsigned long long page = 0;
     flushmessage();
-    for (;;) {
+    while (true) {
         drawReportPanel();
         reportText(145, 110, result);
         reportText(340, 110, score);
@@ -135,7 +188,7 @@ inline int showSessionResult(const wchar_t* result, const std::wstring& score,
             reportText(145, 265, L"本局没有错字记录。");
         }
         for (int row = 0; row < rows; ++row) {
-            const auto i = (page * rows) + row;
+            const unsigned long long i = (page * rows) + row;
             if (i >= mistakes.size()) {
                 break;
             }
