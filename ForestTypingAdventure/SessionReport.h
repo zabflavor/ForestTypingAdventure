@@ -16,12 +16,19 @@ struct SessionTotals {
     double reactionSeconds = 0.0;
 
     double accuracy() const {
-        const double typed = static_cast<double>(correct) + incorrect;
-        return (typed > 0.0) ? (100.0 * correct / typed) : 0.0;
+        // 先转成小数再相加，避免两个大整数相加溢出。
+        const double typed = 0.0 + correct + incorrect;
+        if (typed > 0.0) {
+            return (100.0 * correct / typed);
+        }
+        return 0.0;
     }
 
     double averageReaction() const {
-        return (reactions > 0) ? (reactionSeconds / reactions) : 0.0;
+        if (reactions > 0) {
+            return (reactionSeconds / reactions);
+        }
+        return 0.0;
     }
 };
 
@@ -32,7 +39,10 @@ struct SessionWord {
     double reactionSeconds = 0.0;
 
     double averageReaction() const {
-        return (reactions > 0) ? (reactionSeconds / reactions) : 0.0;
+        if (reactions > 0) {
+            return (reactionSeconds / reactions);
+        }
+        return 0.0;
     }
 };
 
@@ -41,7 +51,7 @@ struct SessionReport {
     std::map<std::wstring, SessionWord> words;
 
     void recordReaction(const wchar_t* spelling, double seconds) {
-        auto& word = words[spelling];
+        SessionWord& word = words[spelling];
         ++word.reactions;
         word.reactionSeconds += seconds;
         ++totals.reactions;
@@ -49,27 +59,33 @@ struct SessionReport {
     }
 
     void recordMistake(const wchar_t* spelling, int position) {
-        auto& word = words[spelling];
+        SessionWord& word = words[spelling];
         ++word.errors;
         ++word.positions[position];
         ++totals.incorrect;
     }
 
-    // 返回指向本局记录的视图；结算时只读，错误次数相同则慢词优先。
     using Entry = std::map<std::wstring, SessionWord>::value_type;
+
+    // 错得多的排在前面。错误次数相同时，反应慢的排在前面。
+    static bool reviewFirst(const Entry* a, const Entry* b) {
+        if (a->second.errors != b->second.errors) {
+            return (a->second.errors > b->second.errors);
+        }
+        return (a->second.averageReaction() > b->second.averageReaction());
+    }
+
+    // 只保存本局记录的地址，结算时读取。
     std::vector<const Entry*> reviewOrder() const {
         std::vector<const Entry*> result;
-        for (const auto& entry : words) {
+        std::map<std::wstring, SessionWord>::const_iterator it;
+        for (it = words.begin(); it != words.end(); ++it) {
+            const Entry& entry = *it;
             if ((entry.second.errors > 0) || (entry.second.averageReaction() > 1.5)) {
                 result.push_back(&entry);
             }
         }
-        std::stable_sort(result.begin(), result.end(), [](const Entry* a, const Entry* b) {
-            if (a->second.errors != b->second.errors) {
-                return (a->second.errors > b->second.errors);
-            }
-            return (a->second.averageReaction() > b->second.averageReaction());
-        });
+        std::stable_sort(result.begin(), result.end(), reviewFirst);
         return result;
     }
 };
@@ -97,16 +113,25 @@ inline bool readSessionHistory(const std::wstring& path, std::vector<SessionTota
         std::istringstream row(line);
         row.imbue(std::locale::classic());
         SessionTotals t;
-        if (!(row >> t.completed >> t.correct >> t.incorrect >> t.reactions >> t.reactionSeconds)) {
+        row >> t.completed >> t.correct >> t.incorrect;
+        row >> t.reactions >> t.reactionSeconds;
+        if (!row) {
             return false;
         }
         row >> std::ws;
-        if (!row.eof() || (t.completed < 0) || (t.correct < t.completed) ||
-            (t.incorrect < 0) || (t.reactions < 0) || !std::isfinite(t.reactionSeconds) ||
-            (t.reactionSeconds < 0.0) || ((t.reactions == 0) && (t.reactionSeconds != 0.0))) {
+        if (!row.eof()) {
             return false;
         }
-        if (loaded.size() >= static_cast<unsigned int>(INT_MAX)) {
+        if ((t.completed < 0) || (t.correct < t.completed) || (t.incorrect < 0)) {
+            return false;
+        }
+        if ((t.reactions < 0) || !std::isfinite(t.reactionSeconds) || (t.reactionSeconds < 0.0)) {
+            return false;
+        }
+        if ((t.reactions == 0) && (t.reactionSeconds != 0.0)) {
+            return false;
+        }
+        if (loaded.size() >= INT_MAX) {
             return false;
         }
         loaded.push_back(t);
@@ -119,21 +144,23 @@ inline bool readSessionHistory(const std::wstring& path, std::vector<SessionTota
 }
 
 inline bool appendSessionHistory(const WordPracticeStore& store, bool listening, const SessionTotals& totals) {
-    const auto path = store.historyPath(listening);
+    const std::wstring path = store.historyPath(listening);
     std::vector<SessionTotals> history;
     if (!store.holdsBankLock() || !readSessionHistory(path, history)) {
         return false;
     }
-    if (history.size() >= static_cast<unsigned int>(INT_MAX)) {
+    if (history.size() >= INT_MAX) {
         return false;
     }
     history.push_back(totals);
     const std::wstring temp = path + L".tmp";
     std::ofstream out(temp.data(), std::ios::binary | std::ios::trunc);
     out.imbue(std::locale::classic());
-    out << "ForestTypingAdventure-history-1\n" << std::setprecision((std::numeric_limits<double>::max_digits10));
+    out << "ForestTypingAdventure-history-1\n";
+    // 保留足够的有效数字，让反应时间读回来时保持原值。
+    out << std::setprecision(std::numeric_limits<double>::max_digits10);
     for (int i = 0; i < static_cast<int>(history.size()); ++i) {
-        const auto& t = history[i];
+        const SessionTotals& t = history[i];
         out << t.completed << '\t' << t.correct << '\t' << t.incorrect << '\t' << t.reactions << '\t'
             << t.reactionSeconds << '\n';
     }
